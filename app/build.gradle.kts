@@ -9,7 +9,7 @@ plugins {
 
 android {
     namespace = "com.example.planarm"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "com.example.planarm"
@@ -83,6 +83,10 @@ dependencies {
     // NewPipeExtractor
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     implementation(libs.newpipe.extractor)
+
+    // UI Effects & Palette
+    implementation(libs.haze)
+    implementation(libs.androidx.palette.ktx)
 
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))

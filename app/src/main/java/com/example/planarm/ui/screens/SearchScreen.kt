@@ -8,16 +8,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -30,16 +35,20 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -50,29 +59,40 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.planarm.data.model.SearchResultItem
 import com.example.planarm.ui.components.CoverPlaceholder
-import com.example.planarm.ui.components.MiniPlayerBar
-import com.example.planarm.ui.components.NavigationTab
-import com.example.planarm.ui.components.PlanarBottomNavigation
+import com.example.planarm.ui.components.MoodChip
 import com.example.planarm.ui.data.DummyData
 import com.example.planarm.ui.data.DummySong
 import com.example.planarm.ui.data.GenreTile
 import com.example.planarm.ui.main.MainViewModel
+import com.example.planarm.ui.theme.CoverBlue
+import com.example.planarm.ui.theme.CoverPurple
+import com.example.planarm.ui.theme.LocalHazeState
+import com.example.planarm.ui.theme.PlanarAccent
 import com.example.planarm.ui.theme.PlanarBackground
+import com.example.planarm.ui.theme.PlanarDimens
 import com.example.planarm.ui.theme.PlanarMTheme
 import com.example.planarm.ui.theme.PlanarSurface
 import com.example.planarm.ui.theme.PlanarTextPrimary
 import com.example.planarm.ui.theme.PlanarTextSecondary
+import dev.chrisbanes.haze.hazeSource
+
+private enum class SearchFilter(val label: String) {
+    ALL("Semua"),
+    SONGS("Lagu"),
+    ARTISTS("Artis")
+}
 
 @Composable
 fun SearchScreen(
     viewModel: MainViewModel,
-    onTabSelected: (NavigationTab) -> Unit = {},
-    onOpenNowPlaying: () -> Unit = {}
+    onOpenArtist: (serviceId: Int, channelUrl: String, artistName: String, avatarUrl: String?, subscriberText: String?) -> Unit = { _, _, _, _, _ -> }
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val playbackState by viewModel.playbackState.collectAsState()
     val recentSearches by viewModel.recentSearches.collectAsState()
+
+    val resultSongs = uiState.searchResults.filterIsInstance<SearchResultItem.Song>().map { it.song }
 
     SearchScreenContent(
         searchQuery = uiState.searchQuery,
@@ -80,16 +100,27 @@ fun SearchScreen(
         searchError = uiState.searchError,
         searchResults = uiState.searchResults,
         recentSearches = recentSearches,
-        playbackState = playbackState,
         onQueryChange = { query -> viewModel.onSearchQueryChange(query) },
         onSearchSubmit = { viewModel.performSearch(uiState.searchQuery) },
         onGenreClick = { genre -> viewModel.onSearchQueryChange(genre.name) },
         onRecentSearchClick = { query -> viewModel.onSearchQueryChange(query) },
         onRemoveRecentSearch = { query -> viewModel.removeRecentSearch(query) },
-        onSongClick = { song -> viewModel.playSong(song, uiState.searchResults) },
-        onPlayPauseClick = { viewModel.togglePlayPause() },
-        onOpenNowPlaying = onOpenNowPlaying,
-        onTabSelected = onTabSelected
+        onSongClick = { song -> viewModel.playSong(song, resultSongs) },
+        onSongArtistClick = { song ->
+            val url = song.uploaderUrl
+            if (!url.isNullOrBlank()) {
+                onOpenArtist(song.serviceId, url, song.artist, null, null)
+            }
+        },
+        onArtistClick = { artist ->
+            onOpenArtist(
+                0,
+                artist.channelUrl,
+                artist.name,
+                artist.avatarUrl,
+                artist.subscriberCountText
+            )
+        }
     )
 }
 
@@ -98,252 +129,385 @@ fun SearchScreenContent(
     searchQuery: String,
     isSearching: Boolean,
     searchError: String?,
-    searchResults: List<DummySong>,
+    searchResults: List<SearchResultItem>,
     recentSearches: List<String>,
-    playbackState: com.example.planarm.player.PlaybackState,
     onQueryChange: (String) -> Unit,
     onSearchSubmit: () -> Unit,
     onGenreClick: (GenreTile) -> Unit,
     onRecentSearchClick: (String) -> Unit,
     onRemoveRecentSearch: (String) -> Unit,
     onSongClick: (DummySong) -> Unit,
-    onPlayPauseClick: () -> Unit,
-    onOpenNowPlaying: () -> Unit,
-    onTabSelected: (NavigationTab) -> Unit
+    onSongArtistClick: (DummySong) -> Unit = {},
+    onArtistClick: (SearchResultItem.Artist) -> Unit = {}
 ) {
+    val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val dismissKeyboard = {
+        focusManager.clearFocus()
+        keyboardController?.hide()
+    }
+    val hazeState = LocalHazeState.current
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    var selectedFilter by remember { mutableStateOf(SearchFilter.ALL) }
 
-    Scaffold(
-        containerColor = PlanarBackground,
-        bottomBar = {
-            Column {
-                playbackState.currentSong?.let { activeSong ->
-                    MiniPlayerBar(
-                        song = activeSong,
-                        isPlaying = playbackState.isPlaying,
-                        isLoading = playbackState.isLoading,
-                        onPlayerClick = onOpenNowPlaying,
-                        onPlayPauseClick = onPlayPauseClick
-                    )
-                }
-                PlanarBottomNavigation(
-                    selectedTab = NavigationTab.CARI,
-                    onTabSelected = onTabSelected
-                )
-            }
+    val filteredResults = remember(searchResults, selectedFilter) {
+        when (selectedFilter) {
+            SearchFilter.ALL -> searchResults
+            SearchFilter.SONGS -> searchResults.filterIsInstance<SearchResultItem.Song>()
+            SearchFilter.ARTISTS -> searchResults.filterIsInstance<SearchResultItem.Artist>()
         }
-    ) { paddingValues ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 24.dp)
-        ) {
-            // Screen Title: "Cari"
-            item {
-                Text(
-                    text = "Cari",
-                    color = PlanarTextPrimary,
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(bottom = 16.dp)
-                )
-            }
+    }
 
-            // Search TextField (48dp height)
-            item {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = onQueryChange,
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = {
-                        Text(
-                            text = "Lagu, artis, atau album",
-                            color = PlanarTextSecondary,
-                            fontSize = 14.sp
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = "Ikon Cari",
-                            tint = PlanarTextSecondary
-                        )
-                    },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { onQueryChange("") }) {
-                                Icon(
-                                    imageVector = Icons.Default.Clear,
-                                    contentDescription = "Hapus teks pencarian",
-                                    tint = PlanarTextSecondary
-                                )
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = PlanarSurface,
-                        unfocusedContainerColor = PlanarSurface,
-                        focusedBorderColor = Color.Transparent,
-                        unfocusedBorderColor = Color.Transparent,
-                        focusedTextColor = PlanarTextPrimary,
-                        unfocusedTextColor = PlanarTextPrimary
-                    ),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(
-                        onSearch = {
-                            keyboardController?.hide()
-                            onSearchSubmit()
-                        }
-                    )
-                )
-                Spacer(modifier = Modifier.height(24.dp))
-            }
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(PlanarBackground)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { dismissKeyboard() }
+            .then(if (hazeState != null) Modifier.hazeSource(hazeState) else Modifier),
+        contentPadding = PaddingValues(
+            start = PlanarDimens.ScreenPadding,
+            end = PlanarDimens.ScreenPadding,
+            top = statusBarTop + 16.dp,
+            bottom = PlanarDimens.ScrollBottomContentPadding
+        )
+    ) {
+        item {
+            Text(
+                text = "Cari",
+                color = PlanarTextPrimary,
+                fontSize = 40.sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.padding(bottom = 16.dp)
+            )
+        }
 
-            // Search Results Section (if query is not empty)
-            if (searchQuery.trim().isNotEmpty()) {
-                when {
-                    isSearching -> {
-                        item {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(200.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator()
-                            }
-                        }
-                    }
-
-                    searchError != null -> {
-                        item {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(200.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = searchError,
-                                    color = MaterialTheme.colorScheme.error,
-                                    fontSize = 15.sp
-                                )
-                            }
-                        }
-                    }
-
-                    searchResults.isEmpty() -> {
-                        item {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(200.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "Tidak ada hasil ditemukan",
-                                    color = PlanarTextSecondary,
-                                    fontSize = 15.sp
-                                )
-                            }
-                        }
-                    }
-
-                    else -> {
-                        items(searchResults) { song ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onSongClick(song) }
-                                    .padding(vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                CoverPlaceholder(
-                                    color = song.coverColor,
-                                    size = 52.dp,
-                                    cornerRadius = 8.dp,
-                                    imageUrl = song.thumbUrl
-                                )
-                                Spacer(modifier = Modifier.width(14.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = song.title,
-                                        color = PlanarTextPrimary,
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = song.artist,
-                                        color = PlanarTextSecondary,
-                                        fontSize = 14.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Text(
-                                    text = song.duration,
-                                    color = PlanarTextSecondary,
-                                    fontSize = 14.sp
-                                )
-                            }
-                        }
-                    }
-                }
-            } else {
-                // Section 1: "Jelajahi genre"
-                item {
+        item {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = onQueryChange,
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = {
                     Text(
-                        text = "Jelajahi genre",
-                        color = PlanarTextPrimary,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(bottom = 14.dp)
+                        text = "Lagu, artis, atau album",
+                        color = PlanarTextSecondary,
+                        fontSize = 14.sp
                     )
-
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(2),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(288.dp),
-                        userScrollEnabled = false
-                    ) {
-                        items(DummyData.genres) { genre ->
-                            GenreTileItem(
-                                genre = genre,
-                                onClick = { onGenreClick(genre) }
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = "Ikon Cari",
+                        tint = PlanarTextSecondary
+                    )
+                },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { onQueryChange("") }) {
+                            Icon(
+                                imageVector = Icons.Default.Clear,
+                                contentDescription = "Hapus teks pencarian",
+                                tint = PlanarTextSecondary
                             )
                         }
                     }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = PlanarSurface,
+                    unfocusedContainerColor = PlanarSurface,
+                    focusedBorderColor = Color.White.copy(alpha = 0.16f),
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.10f),
+                    focusedTextColor = PlanarTextPrimary,
+                    unfocusedTextColor = PlanarTextPrimary
+                ),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(
+                    onSearch = {
+                        dismissKeyboard()
+                        onSearchSubmit()
+                    }
+                )
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+        }
 
-                    Spacer(modifier = Modifier.height(32.dp))
+        if (searchQuery.trim().isNotEmpty()) {
+            // Filter Chips: Semua, Lagu, Artis
+            item {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 16.dp)
+                ) {
+                    items(SearchFilter.entries) { filter ->
+                        MoodChip(
+                            label = filter.label,
+                            isSelected = filter == selectedFilter,
+                            onClick = { selectedFilter = filter }
+                        )
+                    }
+                }
+            }
+
+            when {
+                isSearching -> {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(200.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(color = PlanarAccent)
+                        }
+                    }
                 }
 
-                // Section 2: "Pencarian terakhir"
-                if (recentSearches.isNotEmpty()) {
+                searchError != null -> {
                     item {
-                        Text(
-                            text = "Pencarian terakhir",
-                            color = PlanarTextPrimary,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(bottom = 8.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(200.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = searchError,
+                                color = MaterialTheme.colorScheme.error,
+                                fontSize = 15.sp
+                            )
+                        }
                     }
+                }
 
-                    items(recentSearches) { searchItem ->
-                        RecentSearchListItem(
-                            title = searchItem,
-                            onClick = { onRecentSearchClick(searchItem) },
-                            onRemoveClick = { onRemoveRecentSearch(searchItem) }
+                filteredResults.isEmpty() -> {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(200.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Tidak ada hasil ditemukan",
+                                color = PlanarTextSecondary,
+                                fontSize = 15.sp
+                            )
+                        }
+                    }
+                }
+
+                else -> {
+                    items(filteredResults) { item ->
+                        when (item) {
+                            is SearchResultItem.Song -> {
+                                val song = item.song
+                                val hasArtistLink = true
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            dismissKeyboard()
+                                            onSongClick(song)
+                                        }
+                                        .padding(vertical = 8.dp)
+                                        .semantics {
+                                            contentDescription = "${song.title} oleh ${song.artist}, durasi ${song.duration}"
+                                        },
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    CoverPlaceholder(
+                                        color = song.coverColor,
+                                        size = 52.dp,
+                                        cornerRadius = PlanarDimens.ListCoverRadius,
+                                        imageUrl = song.thumbUrl,
+                                        contentDescription = "Sampul ${song.title}"
+                                    )
+                                    Spacer(modifier = Modifier.width(14.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = song.title,
+                                            color = PlanarTextPrimary,
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = song.artist,
+                                            color = if (hasArtistLink) PlanarAccent.copy(alpha = 0.90f) else PlanarTextSecondary,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.then(
+                                                if (hasArtistLink) {
+                                                    Modifier.clickable {
+                                                        dismissKeyboard()
+                                                        onSongArtistClick(song)
+                                                    }
+                                                } else {
+                                                    Modifier
+                                                }
+                                            )
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Text(
+                                        text = song.duration,
+                                        color = PlanarTextSecondary,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
+
+                            is SearchResultItem.Artist -> {
+                                val hasChannelUrl = true
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable(enabled = hasChannelUrl) {
+                                            dismissKeyboard()
+                                            onArtistClick(item)
+                                        }
+                                        .padding(vertical = 8.dp)
+                                        .semantics { contentDescription = "Artis ${item.name}" },
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    CoverPlaceholder(
+                                        color = CoverPurple,
+                                        size = 52.dp,
+                                        cornerRadius = 26.dp,
+                                        imageUrl = item.avatarUrl,
+                                        contentDescription = "Foto ${item.name}",
+                                        modifier = Modifier.clip(CircleShape)
+                                    )
+                                    Spacer(modifier = Modifier.width(14.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = item.name,
+                                            color = PlanarTextPrimary,
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = item.subscriberCountText ?: "Artis",
+                                            color = PlanarTextSecondary,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+
+                            is SearchResultItem.Playlist -> {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            dismissKeyboard()
+                                            onQueryChange(item.title)
+                                        }
+                                        .padding(vertical = 8.dp)
+                                        .semantics { contentDescription = "Playlist ${item.title}" },
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    CoverPlaceholder(
+                                        color = CoverBlue,
+                                        size = 52.dp,
+                                        cornerRadius = PlanarDimens.ListCoverRadius,
+                                        imageUrl = item.thumbnailUrl,
+                                        contentDescription = "Sampul ${item.title}"
+                                    )
+                                    Spacer(modifier = Modifier.width(14.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = item.title,
+                                            color = PlanarTextPrimary,
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = item.songCountText ?: item.uploaderName ?: "Daftar Putar",
+                                            color = PlanarTextSecondary,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            item {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "Jelajahi genre",
+                    color = PlanarTextPrimary,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.padding(bottom = 14.dp)
+                )
+
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    horizontalArrangement = Arrangement.spacedBy(PlanarDimens.GridSpacing),
+                    verticalArrangement = Arrangement.spacedBy(PlanarDimens.GridSpacing),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(292.dp),
+                    userScrollEnabled = false
+                ) {
+                    items(DummyData.genres) { genre ->
+                        GenreTileItem(
+                            genre = genre,
+                            onClick = {
+                                dismissKeyboard()
+                                onGenreClick(genre)
+                            }
                         )
                     }
+                }
+
+                Spacer(modifier = Modifier.height(28.dp))
+            }
+
+            if (recentSearches.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "Pencarian terakhir",
+                        color = PlanarTextPrimary,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                }
+
+                items(recentSearches) { searchItem ->
+                    RecentSearchListItem(
+                        title = searchItem,
+                        onClick = {
+                            dismissKeyboard()
+                            onRecentSearchClick(searchItem)
+                        },
+                        onRemoveClick = { onRemoveRecentSearch(searchItem) }
+                    )
                 }
             }
         }
@@ -359,13 +523,13 @@ private fun GenreTileItem(
         modifier = Modifier
             .fillMaxWidth()
             .height(88.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(PlanarDimens.GridCoverRadius))
             .background(genre.color)
             .clickable(
                 role = Role.Button,
                 onClick = onClick
             )
-            .padding(12.dp)
+            .padding(14.dp)
             .semantics { contentDescription = "Genre ${genre.name}" },
         contentAlignment = Alignment.BottomStart
     ) {
@@ -410,33 +574,29 @@ private fun RecentSearchListItem(
             Text(
                 text = "Hapus",
                 color = PlanarTextSecondary,
-                fontSize = 13.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.Medium
             )
         }
     }
 }
 
-@Preview(showBackground = true, widthDp = 360, heightDp = 760)
+@Preview(showBackground = true, backgroundColor = 0xFF0B0C10, widthDp = 390, heightDp = 844)
 @Composable
-fun SearchScreenPreview() {
-    PlanarMTheme {
+private fun SearchScreenPreview() {
+    PlanarMTheme(liquidGlassEnabled = false) {
         SearchScreenContent(
             searchQuery = "",
             isSearching = false,
             searchError = null,
             searchResults = emptyList(),
             recentSearches = DummyData.recentSearches,
-            playbackState = com.example.planarm.player.PlaybackState(),
             onQueryChange = {},
             onSearchSubmit = {},
             onGenreClick = {},
             onRecentSearchClick = {},
             onRemoveRecentSearch = {},
-            onSongClick = {},
-            onPlayPauseClick = {},
-            onOpenNowPlaying = {},
-            onTabSelected = {}
+            onSongClick = {}
         )
     }
 }

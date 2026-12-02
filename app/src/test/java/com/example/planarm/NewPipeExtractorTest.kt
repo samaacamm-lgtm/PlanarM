@@ -9,6 +9,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.channel.ChannelInfo
+import org.schabi.newpipe.extractor.channel.ChannelInfoItem
+import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import java.util.concurrent.TimeUnit
 
@@ -35,5 +38,17 @@ class NewPipeExtractorTest {
         val resolver = AudioStreamResolverImpl()
         val audioUrl = resolver.getAudioUrl(first.url)
         assertTrue("Audio URL harus valid (https://...)", audioUrl.startsWith("https://"))
+
+        // Verify ChannelInfo & ChannelTabInfo extraction for Artist Profile
+        val channelUrl = first.uploaderUrl
+        if (!channelUrl.isNullOrBlank()) {
+            val channelInfo = ChannelInfo.getInfo(ServiceList.YouTube, channelUrl)
+            assertFalse("Nama channel tidak boleh kosong", channelInfo.name.isNullOrBlank())
+            val firstTab = channelInfo.tabs.firstOrNull()
+            if (firstTab != null) {
+                val tabInfo = ChannelTabInfo.getInfo(ServiceList.YouTube, firstTab)
+                assertTrue("Tab channel harus dapat diambil", tabInfo.relatedItems != null)
+            }
+        }
     }
 }

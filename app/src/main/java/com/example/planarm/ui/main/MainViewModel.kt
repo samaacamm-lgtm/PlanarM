@@ -3,6 +3,9 @@ package com.example.planarm.ui.main
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.planarm.data.local.entity.SubscribedArtistEntity
+import com.example.planarm.data.model.ArtistDetail
+import com.example.planarm.data.model.SearchResultItem
 import com.example.planarm.data.repository.MusicRepository
 import com.example.planarm.player.MusicPlayerManager
 import com.example.planarm.player.PlaybackState
@@ -40,9 +43,15 @@ class MainViewModel @Inject constructor(
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     private var searchJob: Job? = null
+    private var artistLoadJob: Job? = null
     private val likedSongFlows = mutableMapOf<String, StateFlow<Boolean>>()
+    private val subscribedArtistFlows = mutableMapOf<String, StateFlow<Boolean>>()
 
     val playbackState: StateFlow<PlaybackState> = playerManager.playbackState
+
+    val subscribedArtists: StateFlow<List<SubscribedArtistEntity>> =
+        repository.getSubscribedArtists()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val playHistory: StateFlow<List<DummySong>> = repository.getPlayHistory().map { entities ->
         if (entities.isEmpty()) {
@@ -55,7 +64,9 @@ class MainViewModel @Inject constructor(
                     artist = entity.artist,
                     duration = entity.duration,
                     coverColor = CoverBlue,
-                    thumbUrl = entity.thumbUrl.ifBlank { null }
+                    thumbUrl = entity.thumbUrl.ifBlank { null },
+                    uploaderUrl = entity.uploaderUrl,
+                    serviceId = entity.serviceId
                 )
             }
         }
@@ -69,7 +80,9 @@ class MainViewModel @Inject constructor(
                 artist = entity.artist,
                 duration = entity.duration,
                 coverColor = CoverGreen,
-                thumbUrl = entity.thumbUrl.ifBlank { null }
+                thumbUrl = entity.thumbUrl.ifBlank { null },
+                uploaderUrl = entity.uploaderUrl,
+                serviceId = entity.serviceId
             )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -83,6 +96,7 @@ class MainViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DummyData.recentSearches)
 
     init {
+        loadCategoryRecommendations("Semua")
         viewModelScope.launch {
             _uiState
                 .map { it.searchQuery.trim() }
@@ -116,6 +130,10 @@ class MainViewModel @Inject constructor(
     }
 
     fun getFilteredRecommendations(category: String): List<DummySong> {
+        val fetched = _uiState.value.categoryRecommendations[category]
+        if (!fetched.isNullOrEmpty()) {
+            return fetched
+        }
         val allRecommendations = listOf(
             DummySong("4", "Judul Lagu 1", "Nama Artis", "3:42", CoverPurple),
             DummySong("5", "Chill Beats", "Lo-Fi Lounge", "3:15", CoverGreen),
@@ -132,6 +150,28 @@ class MainViewModel @Inject constructor(
 
     fun onCategorySelected(category: String) {
         _uiState.update { it.copy(selectedCategory = category) }
+        loadCategoryRecommendations(category)
+    }
+
+    fun loadCategoryRecommendations(category: String) {
+        if (_uiState.value.categoryRecommendations.containsKey(category)) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingCategory = true) }
+            repository.getCategoryRecommendations(category)
+                .onSuccess { songs ->
+                    _uiState.update { state ->
+                        val updated = state.categoryRecommendations.toMutableMap()
+                        updated[category] = songs
+                        state.copy(
+                            categoryRecommendations = updated,
+                            isLoadingCategory = false
+                        )
+                    }
+                }
+                .onFailure {
+                    _uiState.update { state -> state.copy(isLoadingCategory = false) }
+                }
+        }
     }
 
     fun onSearchQueryChange(query: String) {
@@ -158,11 +198,11 @@ class MainViewModel @Inject constructor(
         searchJob = viewModelScope.launch {
             _uiState.update { it.copy(isSearching = true, searchError = null) }
             repository.addRecentSearch(trimmed)
-            repository.searchMusic(trimmed)
-                .onSuccess { songs ->
+            repository.searchContent(trimmed)
+                .onSuccess { items ->
                     _uiState.update {
                         it.copy(
-                            searchResults = songs,
+                            searchResults = items,
                             isSearching = false
                         )
                     }
@@ -176,6 +216,161 @@ class MainViewModel @Inject constructor(
                     }
                 }
         }
+    }
+
+    fun onArtistClick(artistName: String) {
+        openArtistChannel(artistName)
+    }
+
+    fun openArtistChannel(artistName: String, avatarUrl: String? = null, subscriberText: String? = null) {
+        val initialDetail = ArtistDetail(
+            name = artistName,
+            avatarUrl = avatarUrl,
+            subscriberCountText = subscriberText ?: "Artis Official Channel",
+            isLoading = true
+        )
+        _uiState.update {
+            it.copy(
+                selectedArtistDetail = initialDetail,
+                isArtistScreenOpen = true
+            )
+        }
+        viewModelScope.launch {
+            repository.getArtistChannelData(artistName)
+                .onSuccess { data ->
+                    _uiState.update { state ->
+                        val current = state.selectedArtistDetail
+                        state.copy(
+                            selectedArtistDetail = current?.copy(
+                                avatarUrl = current.avatarUrl ?: data.avatarUrl,
+                                subscriberCountText = if (current.subscriberCountText.isNullOrBlank() || current.subscriberCountText == "Artis Official Channel") {
+                                    data.subscriberCountText ?: current.subscriberCountText
+                                } else {
+                                    current.subscriberCountText
+                                },
+                                songs = data.songs,
+                                isLoading = false
+                            )
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _uiState.update { state ->
+                        state.copy(
+                            selectedArtistDetail = state.selectedArtistDetail?.copy(
+                                isLoading = false,
+                                error = error.localizedMessage ?: "Gagal memuat profil artis"
+                            )
+                        )
+                    }
+                }
+        }
+    }
+
+    fun openArtistProfile(
+        serviceId: Int,
+        channelUrl: String,
+        artistName: String = "",
+        avatarUrl: String? = null,
+        subscriberText: String? = null
+    ) {
+        if (channelUrl.isBlank() && artistName.isBlank()) return
+        if (channelUrl.isBlank()) {
+            openArtistChannel(artistName, avatarUrl, subscriberText)
+            return
+        }
+
+        val initialDetail = ArtistDetail(
+            id = channelUrl,
+            serviceId = serviceId,
+            channelUrl = channelUrl,
+            name = artistName.ifBlank { "Memuat artis..." },
+            avatarUrl = avatarUrl,
+            subscriberCountText = subscriberText,
+            isLoading = true,
+            error = null
+        )
+        _uiState.update {
+            it.copy(
+                selectedArtistDetail = initialDetail,
+                isArtistScreenOpen = true
+            )
+        }
+
+        artistLoadJob?.cancel()
+        artistLoadJob = viewModelScope.launch {
+            repository.getArtistChannelByUrl(serviceId, channelUrl)
+                .onSuccess { data ->
+                    _uiState.update { state ->
+                        val current = state.selectedArtistDetail
+                        state.copy(
+                            selectedArtistDetail = current?.copy(
+                                id = data.channelUrl ?: channelUrl,
+                                channelUrl = data.channelUrl ?: channelUrl,
+                                name = data.name?.takeIf { it.isNotBlank() } ?: current.name,
+                                avatarUrl = data.avatarUrl ?: current.avatarUrl,
+                                bannerUrl = data.bannerUrl ?: data.avatarUrl ?: current.avatarUrl,
+                                subscriberCountText = data.subscriberCountText ?: current.subscriberCountText,
+                                description = data.description,
+                                songs = data.songs,
+                                albums = data.albums,
+                                isLoading = false,
+                                error = null
+                            )
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _uiState.update { state ->
+                        state.copy(
+                            selectedArtistDetail = state.selectedArtistDetail?.copy(
+                                isLoading = false,
+                                error = error.localizedMessage ?: "Gagal memuat profil artis"
+                            )
+                        )
+                    }
+                }
+        }
+    }
+
+    fun retryArtistProfile() {
+        val current = _uiState.value.selectedArtistDetail ?: return
+        openArtistProfile(
+            serviceId = current.serviceId,
+            channelUrl = current.channelUrl,
+            artistName = current.name,
+            avatarUrl = current.avatarUrl,
+            subscriberText = current.subscriberCountText
+        )
+    }
+
+    fun isArtistSubscribed(channelUrl: String): StateFlow<Boolean> {
+        return subscribedArtistFlows.getOrPut(channelUrl) {
+            repository.isArtistSubscribed(channelUrl)
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+        }
+    }
+
+    fun toggleSubscribeArtist(artist: ArtistDetail) {
+        val key = artist.channelUrl.ifBlank { artist.id }
+        if (key.isBlank()) return
+        viewModelScope.launch {
+            repository.toggleSubscribeArtist(
+                channelUrl = key,
+                serviceId = artist.serviceId,
+                name = artist.name,
+                avatarUrl = artist.avatarUrl,
+                subscriberCountText = artist.subscriberCountText
+            )
+        }
+    }
+
+    fun closeArtistChannel() {
+        _uiState.update { it.copy(isArtistScreenOpen = false) }
+    }
+
+    fun onPlaylistClick(playlistTitle: String) {
+        onSearchQueryChange(playlistTitle)
     }
 
     fun removeRecentSearch(query: String) {

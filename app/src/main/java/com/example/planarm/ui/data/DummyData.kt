@@ -20,7 +20,9 @@ data class DummySong(
     val duration: String,
     val coverColor: Color,
     val thumbUrl: String? = null,
-    val streamUrl: String? = null
+    val streamUrl: String? = null,
+    val uploaderUrl: String? = null,
+    val serviceId: Int = 0
 )
 
 data class GenreTile(

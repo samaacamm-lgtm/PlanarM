@@ -7,6 +7,7 @@ import androidx.room.Query
 import com.example.planarm.data.local.entity.LikedSongEntity
 import com.example.planarm.data.local.entity.PlayHistoryEntity
 import com.example.planarm.data.local.entity.RecentSearchEntity
+import com.example.planarm.data.local.entity.SubscribedArtistEntity
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -37,4 +38,16 @@ interface MusicDao {
 
     @Query("DELETE FROM recent_searches WHERE `query` = :searchQuery")
     suspend fun deleteRecentSearch(searchQuery: String)
+
+    @Query("SELECT * FROM subscribed_artists ORDER BY subscribedAt DESC")
+    fun getSubscribedArtists(): Flow<List<SubscribedArtistEntity>>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM subscribed_artists WHERE channelUrl = :channelUrl)")
+    fun isArtistSubscribed(channelUrl: String): Flow<Boolean>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSubscribedArtist(artist: SubscribedArtistEntity)
+
+    @Query("DELETE FROM subscribed_artists WHERE channelUrl = :channelUrl")
+    suspend fun deleteSubscribedArtist(channelUrl: String)
 }

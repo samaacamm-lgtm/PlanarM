@@ -11,5 +11,7 @@ data class LikedSongEntity(
     val duration: String,
     val thumbUrl: String,
     val coverColorHex: String? = null,
+    val uploaderUrl: String? = null,
+    val serviceId: Int = 0,
     val likedAt: Long = System.currentTimeMillis()
 )

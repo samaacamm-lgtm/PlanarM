@@ -4,59 +4,68 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Scaffold
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
-import com.example.planarm.player.PlaybackState
 import com.example.planarm.ui.components.CoverPlaceholder
-import com.example.planarm.ui.components.MiniPlayerBar
-import com.example.planarm.ui.components.NavigationTab
-import com.example.planarm.ui.components.PlanarBottomNavigation
+import com.example.planarm.ui.components.MoodChip
 import com.example.planarm.ui.data.DummyData
 import com.example.planarm.ui.data.DummySong
 import com.example.planarm.ui.main.MainViewModel
-import com.example.planarm.ui.theme.PlanarAccent
+import com.example.planarm.ui.theme.LocalHazeState
 import com.example.planarm.ui.theme.PlanarBackground
+import com.example.planarm.ui.theme.PlanarDimens
 import com.example.planarm.ui.theme.PlanarMTheme
-import com.example.planarm.ui.theme.PlanarOnAccent
 import com.example.planarm.ui.theme.PlanarSurface
 import com.example.planarm.ui.theme.PlanarTextPrimary
 import com.example.planarm.ui.theme.PlanarTextSecondary
+import dev.chrisbanes.haze.hazeSource
 
 @Composable
 fun HomeScreen(
     viewModel: MainViewModel,
-    onTabSelected: (NavigationTab) -> Unit = {},
-    onOpenNowPlaying: () -> Unit = {}
+    onOpenArtist: (DummySong) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val playbackState by viewModel.playbackState.collectAsState()
     val playHistory by viewModel.playHistory.collectAsState()
 
     val filteredRecommendations = viewModel.getFilteredRecommendations(uiState.selectedCategory)
@@ -68,12 +77,9 @@ fun HomeScreen(
         categories = DummyData.categories,
         recentlyPlayed = playHistory,
         recommendations = filteredRecommendations,
-        playbackState = playbackState,
         onCategoryClick = { category -> viewModel.onCategorySelected(category) },
         onSongClick = { song -> viewModel.playSong(song, filteredRecommendations) },
-        onPlayPauseClick = { viewModel.togglePlayPause() },
-        onOpenNowPlaying = onOpenNowPlaying,
-        onTabSelected = onTabSelected
+        onViewArtistClick = onOpenArtist
     )
 }
 
@@ -84,178 +90,173 @@ fun HomeScreenContent(
     categories: List<String>,
     recentlyPlayed: List<DummySong>,
     recommendations: List<DummySong>,
-    playbackState: PlaybackState,
     onCategoryClick: (String) -> Unit,
     onSongClick: (DummySong) -> Unit,
-    onPlayPauseClick: () -> Unit,
-    onOpenNowPlaying: () -> Unit,
-    onTabSelected: (NavigationTab) -> Unit
+    onViewArtistClick: (DummySong) -> Unit = {}
 ) {
-    Scaffold(
-        containerColor = PlanarBackground,
-        bottomBar = {
-            Column {
-                playbackState.currentSong?.let { activeSong ->
-                    MiniPlayerBar(
-                        song = activeSong,
-                        isPlaying = playbackState.isPlaying,
-                        isLoading = playbackState.isLoading,
-                        onPlayerClick = onOpenNowPlaying,
-                        onPlayPauseClick = onPlayPauseClick
-                    )
-                }
-                PlanarBottomNavigation(
-                    selectedTab = NavigationTab.BERANDA,
-                    onTabSelected = onTabSelected
+    val listState = rememberLazyListState()
+    val hazeState = LocalHazeState.current
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+
+    val collapseFraction by remember {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex > 0) 1f
+            else (listState.firstVisibleItemScrollOffset / 180f).coerceIn(0f, 1f)
+        }
+    }
+    val titleFontSize = lerp(30.sp, 22.sp, collapseFraction)
+
+    val gridRows = remember(recentlyPlayed) {
+        recentlyPlayed.take(4).chunked(2)
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(PlanarBackground)
+            .then(if (hazeState != null) Modifier.hazeSource(hazeState) else Modifier),
+        contentPadding = PaddingValues(
+            top = statusBarTop + 16.dp,
+            bottom = PlanarDimens.ScrollBottomContentPadding
+        )
+    ) {
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = PlanarDimens.ScreenPadding)
+                    .padding(bottom = 16.dp)
+            ) {
+                Text(
+                    text = greetingText,
+                    color = PlanarTextSecondary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Mau dengar apa hari ini?",
+                    color = PlanarTextPrimary,
+                    fontSize = titleFontSize,
+                    fontWeight = FontWeight.ExtraBold,
+                    lineHeight = 36.sp
                 )
             }
         }
-    ) { paddingValues ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues),
-            contentPadding = PaddingValues(bottom = 16.dp)
-        ) {
-            // Header: Dynamic Greeting & Title
-            item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 16.dp)
-                ) {
-                    Text(
-                        text = greetingText,
-                        color = PlanarTextSecondary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Mau dengar apa hari ini?",
-                        color = PlanarTextPrimary,
-                        fontSize = 28.sp,
-                        fontWeight = FontWeight.Bold,
-                        lineHeight = 34.sp
+
+        item {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = PlanarDimens.ScreenPadding),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 26.dp)
+            ) {
+                items(categories) { category ->
+                    MoodChip(
+                        label = category,
+                        isSelected = category == selectedCategory,
+                        onClick = { onCategoryClick(category) }
                     )
                 }
             }
+        }
 
-            // Category Chips Row
-            item {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 28.dp)
-                ) {
-                    items(categories) { category ->
-                        val isSelected = category == selectedCategory
-                        val chipBackground = if (isSelected) PlanarAccent else PlanarSurface
-                        val chipTextColor = if (isSelected) PlanarOnAccent else PlanarTextPrimary
-
-                        Box(
-                            modifier = Modifier
-                                .height(44.dp)
-                                .clip(RoundedCornerShape(22.dp))
-                                .background(chipBackground)
-                                .clickable(
-                                    role = Role.Button,
-                                    onClick = { onCategoryClick(category) }
-                                )
-                                .padding(horizontal = 20.dp)
-                                .semantics { contentDescription = "Kategori $category" },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = category,
-                                color = chipTextColor,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Section 1: Baru Diputar
-            if (recentlyPlayed.isNotEmpty()) {
-                item {
-                    Text(
-                        text = "Baru diputar",
-                        color = PlanarTextPrimary,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
-                    )
-
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        modifier = Modifier.padding(bottom = 28.dp, top = 8.dp)
-                    ) {
-                        items(recentlyPlayed) { song ->
-                            RecentlyPlayedCard(
-                                song = song,
-                                onClick = { onSongClick(song) }
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Section 2: Rekomendasi Untukmu
+        if (gridRows.isNotEmpty()) {
             item {
                 Text(
-                    text = "Rekomendasi untukmu",
+                    text = "Baru diputar",
                     color = PlanarTextPrimary,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier
+                        .padding(horizontal = PlanarDimens.ScreenPadding)
+                        .padding(bottom = 14.dp)
                 )
             }
 
-            items(recommendations) { song ->
-                RecommendationListItem(
-                    song = song,
-                    onClick = { onSongClick(song) }
-                )
+            items(gridRows) { rowSongs ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = PlanarDimens.ScreenPadding)
+                        .padding(bottom = PlanarDimens.GridSpacing),
+                    horizontalArrangement = Arrangement.spacedBy(PlanarDimens.GridSpacing)
+                ) {
+                    rowSongs.forEach { song ->
+                        RecentlyPlayedGridCard(
+                            song = song,
+                            onClick = { onSongClick(song) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (rowSongs.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
             }
+
+            item {
+                Spacer(modifier = Modifier.height(14.dp))
+            }
+        }
+
+        item {
+            Text(
+                text = "Rekomendasi untukmu",
+                color = PlanarTextPrimary,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier
+                    .padding(horizontal = PlanarDimens.ScreenPadding)
+                    .padding(bottom = 10.dp)
+            )
+        }
+
+        items(recommendations, key = { it.id }) { song ->
+            RecommendationListItem(
+                song = song,
+                onClick = { onSongClick(song) },
+                onViewArtistClick = { onViewArtistClick(song) }
+            )
         }
     }
 }
 
 @Composable
-private fun RecentlyPlayedCard(
+private fun RecentlyPlayedGridCard(
     song: DummySong,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = Modifier
-            .width(104.dp)
+        modifier = modifier
             .clickable(onClick = onClick)
             .semantics { contentDescription = "Putar ${song.title} oleh ${song.artist}" }
     ) {
-        CoverPlaceholder(
-            color = song.coverColor,
-            size = 104.dp,
-            cornerRadius = 12.dp,
-            imageUrl = song.thumbUrl
-        )
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            CoverPlaceholder(
+                color = song.coverColor,
+                size = maxWidth,
+                cornerRadius = PlanarDimens.GridCoverRadius,
+                imageUrl = song.thumbUrl,
+                contentDescription = "Sampul ${song.title}"
+            )
+        }
         Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = song.title,
             color = PlanarTextPrimary,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
         Text(
             text = song.artist,
             color = PlanarTextSecondary,
-            fontSize = 12.sp,
+            fontSize = 14.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -266,24 +267,29 @@ private fun RecentlyPlayedCard(
 @Composable
 private fun RecommendationListItem(
     song: DummySong,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onViewArtistClick: () -> Unit
 ) {
+    var showMenu by remember { mutableStateOf(false) }
+    val hasArtistUrl = true
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .padding(start = PlanarDimens.ScreenPadding, end = 8.dp, top = 8.dp, bottom = 8.dp)
             .semantics { contentDescription = "${song.title} oleh ${song.artist}, durasi ${song.duration}" },
         verticalAlignment = Alignment.CenterVertically
     ) {
         CoverPlaceholder(
             color = song.coverColor,
-            size = 56.dp,
-            cornerRadius = 12.dp,
-            imageUrl = song.thumbUrl
+            size = 52.dp,
+            cornerRadius = PlanarDimens.ListCoverRadius,
+            imageUrl = song.thumbUrl,
+            contentDescription = "Sampul ${song.title}"
         )
 
-        Spacer(modifier = Modifier.width(16.dp))
+        Spacer(modifier = Modifier.width(14.dp))
 
         Column(
             modifier = Modifier.weight(1f)
@@ -292,7 +298,7 @@ private fun RecommendationListItem(
                 text = song.title,
                 color = PlanarTextPrimary,
                 fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -307,31 +313,70 @@ private fun RecommendationListItem(
             )
         }
 
+        Spacer(modifier = Modifier.width(8.dp))
+
         Text(
             text = song.duration,
             color = PlanarTextSecondary,
             fontSize = 14.sp,
             fontWeight = FontWeight.Medium
         )
+
+        Box {
+            IconButton(
+                onClick = { showMenu = true },
+                modifier = Modifier.size(48.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.MoreVert,
+                    contentDescription = "Opsi untuk ${song.title}",
+                    tint = PlanarTextSecondary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            DropdownMenu(
+                expanded = showMenu,
+                onDismissRequest = { showMenu = false },
+                containerColor = PlanarSurface
+            ) {
+                DropdownMenuItem(
+                    text = { Text("Putar lagu", color = PlanarTextPrimary) },
+                    onClick = {
+                        showMenu = false
+                        onClick()
+                    }
+                )
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            "Lihat artis",
+                            color = if (hasArtistUrl) PlanarTextPrimary else PlanarTextSecondary
+                        )
+                    },
+                    enabled = hasArtistUrl,
+                    onClick = {
+                        showMenu = false
+                        onViewArtistClick()
+                    }
+                )
+            }
+        }
     }
 }
 
-@Preview(showBackground = true, widthDp = 360, heightDp = 760)
+@Preview(showBackground = true, backgroundColor = 0xFF0B0C10, widthDp = 390, heightDp = 844)
 @Composable
-fun HomeScreenPreview() {
-    PlanarMTheme {
+private fun HomeScreenPreview() {
+    PlanarMTheme(liquidGlassEnabled = false) {
         HomeScreenContent(
-            greetingText = "Selamat sore",
+            greetingText = "Selamat malam",
             selectedCategory = "Semua",
             categories = DummyData.categories,
             recentlyPlayed = DummyData.recentlyPlayed,
             recommendations = DummyData.recommendations,
-            playbackState = PlaybackState(currentSong = DummyData.currentPlaying),
             onCategoryClick = {},
-            onSongClick = {},
-            onPlayPauseClick = {},
-            onOpenNowPlaying = {},
-            onTabSelected = {}
+            onSongClick = {}
         )
     }
 }
