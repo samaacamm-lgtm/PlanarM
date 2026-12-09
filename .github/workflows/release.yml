@@ -1,0 +1,73 @@
+name: Release APK
+
+# Build APK dan terbitkan sebagai pre-release setiap kali tag "v*" di-push.
+# Contoh: git tag v0.0.3 && git push origin v0.0.3
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build debug APK
+        shell: bash   # bash -eo pipefail, supaya kegagalan Gradle tidak tertelan oleh tee
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --stacktrace --no-daemon 2>&1 | tee build.log
+
+      - name: Ringkas error kompilasi
+        if: failure()
+        shell: bash
+        run: |
+          {
+            echo "### Build gagal"
+            echo '```'
+            grep -E "^e: |What went wrong|Execution failed|error:" -A2 build.log | head -120 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          grep -E "^e: " build.log | head -40 | while IFS= read -r line; do
+            echo "::error::${line}"
+          done || true
+
+      - name: Siapkan APK
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk "PlanarM-${GITHUB_REF_NAME}-pre-alpha.apk"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PlanarM-apk
+          path: PlanarM-*.apk
+
+      - name: Terbitkan pre-release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: PlanarM Pre-Alpha ${{ github.ref_name }}
+          prerelease: true
+          generate_release_notes: true
+          body: |
+            Rilis **pre-alpha** PlanarM. Masih dalam pengembangan, bisa ada bug.
+
+            APK ini adalah build debug (ditandatangani dengan debug key), jadi bisa langsung dipasang.
+            Karena debug key berbeda di tiap build, pasang ulang (uninstall dulu) kalau pembaruan ditolak.
+          files: PlanarM-*.apk
