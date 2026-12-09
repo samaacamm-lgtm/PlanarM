@@ -91,7 +91,8 @@ import dev.chrisbanes.haze.hazeSource
 fun ArtistDetailScreen(
     viewModel: MainViewModel,
     artistDetail: ArtistDetail,
-    onBackClick: () -> Unit
+    onBackClick: () -> Unit,
+    onOpenPlaylist: (SearchResultItem.Playlist) -> Unit = {}
 ) {
     val subscriptionKey = artistDetail.channelUrl.ifBlank { artistDetail.id }
     val isSubscribedFlow = remember(subscriptionKey) {
@@ -120,7 +121,7 @@ fun ArtistDetailScreen(
             viewModel.playSong(song, queueFromHere)
         },
         onToggleLikeSong = { song -> viewModel.toggleLikeSong(song) },
-        onAlbumClick = { album -> viewModel.onPlaylistClick(album.title) }
+        onAlbumClick = onOpenPlaylist
     )
 }
 

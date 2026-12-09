@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import com.example.planarm.data.model.SearchResultItem
 import com.example.planarm.ui.components.MiniPlayerBar
 import com.example.planarm.ui.components.NavigationTab
 import com.example.planarm.ui.components.PlanarBottomNavigation
@@ -48,6 +49,7 @@ import com.example.planarm.ui.screens.ArtistDetailScreen
 import com.example.planarm.ui.screens.CollectionScreen
 import com.example.planarm.ui.screens.HomeScreen
 import com.example.planarm.ui.screens.NowPlayingScreen
+import com.example.planarm.ui.screens.PlaylistDetailScreen
 import com.example.planarm.ui.screens.SearchScreen
 import com.example.planarm.ui.theme.LocalHazeState
 import com.example.planarm.ui.theme.PlanarDimens
@@ -111,6 +113,8 @@ fun PlanarMAppContent(viewModel: MainViewModel) {
     var artistRoute by remember { mutableStateOf<AppRoute.ArtistProfile?>(null) }
     var reopenedFromNowPlaying by remember { mutableStateOf(false) }
     var isNowPlayingOpen by remember { mutableStateOf(false) }
+    var isPlaylistOpen by remember { mutableStateOf(false) }
+    var reopenPlaylistAfterArtist by remember { mutableStateOf(false) }
 
     val uiState by viewModel.uiState.collectAsState()
     val playbackState by viewModel.playbackState.collectAsState()
@@ -119,6 +123,9 @@ fun PlanarMAppContent(viewModel: MainViewModel) {
     val navigateToArtist: (Int, String, String, String?, String?) -> Unit = { serviceId, channelUrl, name, avatarUrl, subscriberText ->
         reopenedFromNowPlaying = isNowPlayingOpen
         isNowPlayingOpen = false
+        // Dari halaman album/playlist: tutup sementara, lalu buka lagi saat kembali dari artis
+        reopenPlaylistAfterArtist = isPlaylistOpen
+        isPlaylistOpen = false
         artistRoute = AppRoute.ArtistProfile(serviceId, channelUrl, name)
         viewModel.openArtistProfile(
             serviceId = serviceId,
@@ -137,15 +144,37 @@ fun PlanarMAppContent(viewModel: MainViewModel) {
     val navigateBackFromArtist: () -> Unit = {
         artistRoute = null
         viewModel.closeArtistChannel()
+        if (reopenPlaylistAfterArtist) {
+            reopenPlaylistAfterArtist = false
+            isPlaylistOpen = true
+        }
         if (reopenedFromNowPlaying) {
             reopenedFromNowPlaying = false
             isNowPlayingOpen = true
         }
     }
 
-    BackHandler(enabled = isNowPlayingOpen || artistRoute != null || currentTab != NavigationTab.BERANDA) {
+    val navigateToPlaylist: (SearchResultItem.Playlist) -> Unit = { playlist ->
+        reopenPlaylistAfterArtist = false
+        isPlaylistOpen = true
+        viewModel.openPlaylist(playlist)
+    }
+
+    val closePlaylistScreen: () -> Unit = {
+        isPlaylistOpen = false
+        reopenPlaylistAfterArtist = false
+        viewModel.closePlaylist()
+    }
+
+    BackHandler(
+        enabled = isNowPlayingOpen ||
+            isPlaylistOpen ||
+            artistRoute != null ||
+            currentTab != NavigationTab.BERANDA
+    ) {
         when {
             isNowPlayingOpen -> isNowPlayingOpen = false
+            isPlaylistOpen -> closePlaylistScreen()
             artistRoute != null -> navigateBackFromArtist()
             currentTab != NavigationTab.BERANDA -> currentTab = NavigationTab.BERANDA
         }
@@ -174,7 +203,8 @@ fun PlanarMAppContent(viewModel: MainViewModel) {
                             )
                             NavigationTab.CARI -> SearchScreen(
                                 viewModel = viewModel,
-                                onOpenArtist = navigateToArtist
+                                onOpenArtist = navigateToArtist,
+                                onOpenPlaylist = navigateToPlaylist
                             )
                             NavigationTab.KOLEKSI -> CollectionScreen(
                                 viewModel = viewModel,
@@ -197,7 +227,19 @@ fun PlanarMAppContent(viewModel: MainViewModel) {
                             ArtistDetailScreen(
                                 viewModel = viewModel,
                                 artistDetail = activeArtistDetail,
-                                onBackClick = navigateBackFromArtist
+                                onBackClick = navigateBackFromArtist,
+                                onOpenPlaylist = navigateToPlaylist
+                            )
+                        }
+
+                        // Album / Playlist overlay (di atas profil artis, di bawah bar melayang)
+                        val activePlaylistDetail = uiState.selectedPlaylistDetail
+                        if (isPlaylistOpen && activePlaylistDetail != null) {
+                            PlaylistDetailScreen(
+                                viewModel = viewModel,
+                                playlist = activePlaylistDetail,
+                                onBackClick = closePlaylistScreen,
+                                onOpenArtist = navigateToArtist
                             )
                         }
 
@@ -234,6 +276,7 @@ fun PlanarMAppContent(viewModel: MainViewModel) {
                                     artistRoute = null
                                     reopenedFromNowPlaying = false
                                     viewModel.closeArtistChannel()
+                                    closePlaylistScreen()
                                     currentTab = tab
                                 }
                             )

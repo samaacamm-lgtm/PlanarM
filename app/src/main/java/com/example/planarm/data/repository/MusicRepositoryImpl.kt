@@ -1,11 +1,15 @@
 package com.example.planarm.data.repository
 
+import androidx.core.text.HtmlCompat
 import com.example.planarm.data.local.dao.MusicDao
 import com.example.planarm.data.local.entity.LikedSongEntity
 import com.example.planarm.data.local.entity.PlayHistoryEntity
 import com.example.planarm.data.local.entity.RecentSearchEntity
 import com.example.planarm.data.local.entity.SubscribedArtistEntity
 import com.example.planarm.data.model.ArtistChannelData
+import com.example.planarm.data.model.PlaylistDetail
+import com.example.planarm.data.model.PlaylistSongsPage
+import com.example.planarm.data.model.isAlbumPlaylistUrl
 import com.example.planarm.data.model.SearchResultItem
 import com.example.planarm.ui.data.DummySong
 import com.example.planarm.ui.theme.CoverBlue
@@ -15,13 +19,18 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.NewPipe
+import org.schabi.newpipe.extractor.Page
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.channel.ChannelInfo
 import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo
 import org.schabi.newpipe.extractor.channel.tabs.ChannelTabs
 import org.schabi.newpipe.extractor.channel.ChannelInfoItem
+import org.schabi.newpipe.extractor.playlist.PlaylistInfo
 import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem
+import org.schabi.newpipe.extractor.stream.Description
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
+
+private const val TOPIC_SUFFIX = " - Topic"
 
 class MusicRepositoryImpl(
     private val musicDao: MusicDao
@@ -292,6 +301,114 @@ class MusicRepositoryImpl(
                 Result.failure(e)
             }
         }
+    }
+
+    override suspend fun getPlaylistDetail(
+        serviceId: Int,
+        playlistUrl: String
+    ): Result<PlaylistDetail> {
+        return withContext(Dispatchers.IO) {
+            try {
+                val service = runCatching { NewPipe.getService(serviceId) }
+                    .getOrDefault(ServiceList.YouTube)
+                val info = PlaylistInfo.getInfo(service, playlistUrl)
+
+                val uploader = info.uploaderName
+                    ?.takeIf { it.isNotBlank() }
+                    ?.removeSuffix(TOPIC_SUFFIX)
+                val thumb = info.thumbnails.lastOrNull()?.url
+                    ?: info.thumbnails.firstOrNull()?.url
+                val resolvedUrl = info.url?.takeIf { it.isNotBlank() } ?: playlistUrl
+
+                val songs = info.relatedItems.orEmpty().mapNotNull { item ->
+                    item.toPlaylistSong(uploader, service.serviceId)
+                }
+
+                Result.success(
+                    PlaylistDetail(
+                        url = resolvedUrl,
+                        serviceId = service.serviceId,
+                        title = info.name.orEmpty(),
+                        uploaderName = uploader,
+                        uploaderUrl = info.uploaderUrl?.takeIf { it.isNotBlank() },
+                        thumbnailUrl = thumb,
+                        description = descriptionToPlainText(info.description),
+                        totalSongs = info.streamCount,
+                        isAlbum = isAlbumPlaylistUrl(playlistUrl) || isAlbumPlaylistUrl(resolvedUrl),
+                        songs = songs,
+                        nextPage = info.nextPage?.takeIf { Page.isValid(it) }
+                    )
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+    }
+
+    override suspend fun getMorePlaylistSongs(
+        serviceId: Int,
+        playlistUrl: String,
+        page: Page,
+        fallbackArtist: String?
+    ): Result<PlaylistSongsPage> {
+        return withContext(Dispatchers.IO) {
+            try {
+                val service = runCatching { NewPipe.getService(serviceId) }
+                    .getOrDefault(ServiceList.YouTube)
+                val itemsPage = PlaylistInfo.getMoreItems(service, playlistUrl, page)
+                val songs = itemsPage.items.orEmpty().mapNotNull { item ->
+                    item.toPlaylistSong(fallbackArtist, service.serviceId)
+                }
+                Result.success(
+                    PlaylistSongsPage(
+                        songs = songs,
+                        nextPage = itemsPage.nextPage?.takeIf { Page.isValid(it) }
+                    )
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+    }
+
+    /**
+     * Item di dalam daftar putar. Video yang dihapus / privat sudah dibuang oleh NewPipe,
+     * jadi cukup memastikan judulnya ada. Nama kanal "Artis - Topic" (kanal otomatis
+     * YouTube Music) dirapikan menjadi "Artis".
+     */
+    private fun StreamInfoItem.toPlaylistSong(fallbackArtist: String?, serviceId: Int): DummySong? {
+        val songTitle = name?.takeIf { it.isNotBlank() } ?: return null
+        val thumb = thumbnails.lastOrNull()?.url ?: thumbnails.firstOrNull()?.url
+        val artistName = uploaderName?.takeIf { it.isNotBlank() }
+            ?: fallbackArtist
+            ?: "YouTube"
+        return DummySong(
+            id = extractVideoId(url),
+            title = songTitle,
+            artist = artistName.removeSuffix(TOPIC_SUFFIX),
+            duration = if (duration > 0L) formatDuration(duration) else "",
+            coverColor = CoverBlue,
+            thumbUrl = thumb,
+            uploaderUrl = uploaderUrl?.takeIf { it.isNotBlank() },
+            serviceId = serviceId
+        )
+    }
+
+    /** Deskripsi playlist YouTube berformat HTML; ubah jadi teks biasa untuk ditampilkan. */
+    private fun descriptionToPlainText(description: Description?): String? {
+        if (description == null) return null
+        val raw = description.content()
+        if (raw.isBlank()) return null
+        val text = if (description.type() == Description.Type.HTML) {
+            HtmlCompat.fromHtml(raw, HtmlCompat.FROM_HTML_MODE_LEGACY).toString()
+        } else {
+            raw
+        }
+        return text.trim().takeIf { it.isNotEmpty() }
     }
 
     override fun getSubscribedArtists(): Flow<List<SubscribedArtistEntity>> {

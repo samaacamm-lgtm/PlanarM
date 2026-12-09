@@ -81,13 +81,15 @@ import dev.chrisbanes.haze.hazeSource
 private enum class SearchFilter(val label: String) {
     ALL("Semua"),
     SONGS("Lagu"),
-    ARTISTS("Artis")
+    ARTISTS("Artis"),
+    PLAYLISTS("Album")
 }
 
 @Composable
 fun SearchScreen(
     viewModel: MainViewModel,
-    onOpenArtist: (serviceId: Int, channelUrl: String, artistName: String, avatarUrl: String?, subscriberText: String?) -> Unit = { _, _, _, _, _ -> }
+    onOpenArtist: (serviceId: Int, channelUrl: String, artistName: String, avatarUrl: String?, subscriberText: String?) -> Unit = { _, _, _, _, _ -> },
+    onOpenPlaylist: (SearchResultItem.Playlist) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val recentSearches by viewModel.recentSearches.collectAsState()
@@ -120,7 +122,8 @@ fun SearchScreen(
                 artist.avatarUrl,
                 artist.subscriberCountText
             )
-        }
+        },
+        onPlaylistClick = onOpenPlaylist
     )
 }
 
@@ -138,7 +141,8 @@ fun SearchScreenContent(
     onRemoveRecentSearch: (String) -> Unit,
     onSongClick: (DummySong) -> Unit,
     onSongArtistClick: (DummySong) -> Unit = {},
-    onArtistClick: (SearchResultItem.Artist) -> Unit = {}
+    onArtistClick: (SearchResultItem.Artist) -> Unit = {},
+    onPlaylistClick: (SearchResultItem.Playlist) -> Unit = {}
 ) {
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -155,6 +159,7 @@ fun SearchScreenContent(
             SearchFilter.ALL -> searchResults
             SearchFilter.SONGS -> searchResults.filterIsInstance<SearchResultItem.Song>()
             SearchFilter.ARTISTS -> searchResults.filterIsInstance<SearchResultItem.Artist>()
+            SearchFilter.PLAYLISTS -> searchResults.filterIsInstance<SearchResultItem.Playlist>()
         }
     }
 
@@ -416,7 +421,7 @@ fun SearchScreenContent(
                                         .fillMaxWidth()
                                         .clickable {
                                             dismissKeyboard()
-                                            onQueryChange(item.title)
+                                            onPlaylistClick(item)
                                         }
                                         .padding(vertical = 8.dp)
                                         .semantics { contentDescription = "Playlist ${item.title}" },

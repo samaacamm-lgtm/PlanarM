@@ -5,7 +5,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.planarm.data.local.entity.SubscribedArtistEntity
 import com.example.planarm.data.model.ArtistDetail
+import com.example.planarm.data.model.PlaylistDetail
 import com.example.planarm.data.model.SearchResultItem
+import com.example.planarm.data.model.isAlbumPlaylistUrl
 import com.example.planarm.data.repository.MusicRepository
 import com.example.planarm.player.MusicPlayerManager
 import com.example.planarm.player.PlaybackState
@@ -29,6 +31,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.io.IOException
 import java.util.Calendar
 import javax.inject.Inject
 
@@ -44,6 +49,8 @@ class MainViewModel @Inject constructor(
 
     private var searchJob: Job? = null
     private var artistLoadJob: Job? = null
+    private var playlistLoadJob: Job? = null
+    private val playlistPageMutex = Mutex()
     private val likedSongFlows = mutableMapOf<String, StateFlow<Boolean>>()
     private val subscribedArtistFlows = mutableMapOf<String, StateFlow<Boolean>>()
 
@@ -369,6 +376,205 @@ class MainViewModel @Inject constructor(
         _uiState.update { it.copy(isArtistScreenOpen = false) }
     }
 
+    // ---------------------------------------------------------------------------------
+    // Album / Daftar putar (meniru cara kerja playlist YouTube lewat NewPipeExtractor)
+    // ---------------------------------------------------------------------------------
+
+    /**
+     * Membuka halaman album/daftar putar. Header langsung tampil dari data hasil pencarian
+     * atau tab album artis, lalu daftar lagunya dimuat dari YouTube.
+     */
+    fun openPlaylist(playlist: SearchResultItem.Playlist, serviceId: Int = 0) {
+        val initial = PlaylistDetail(
+            url = playlist.playlistUrl,
+            serviceId = serviceId,
+            title = playlist.title,
+            uploaderName = playlist.uploaderName,
+            thumbnailUrl = playlist.thumbnailUrl,
+            isAlbum = isAlbumPlaylistUrl(playlist.playlistUrl),
+            isLoading = true
+        )
+        _uiState.update { it.copy(selectedPlaylistDetail = initial) }
+        loadPlaylist(initial.url, initial.serviceId)
+    }
+
+    private fun loadPlaylist(url: String, serviceId: Int) {
+        playlistLoadJob?.cancel()
+        playlistLoadJob = viewModelScope.launch {
+            repository.getPlaylistDetail(serviceId, url)
+                .onSuccess { data ->
+                    _uiState.update { state ->
+                        val current = state.selectedPlaylistDetail
+                        if (current == null || current.url != url) {
+                            state
+                        } else {
+                            state.copy(
+                                selectedPlaylistDetail = current.copy(
+                                    title = data.title.ifBlank { current.title },
+                                    uploaderName = data.uploaderName ?: current.uploaderName,
+                                    uploaderUrl = data.uploaderUrl,
+                                    thumbnailUrl = data.thumbnailUrl ?: current.thumbnailUrl,
+                                    description = data.description,
+                                    totalSongs = data.totalSongs,
+                                    isAlbum = current.isAlbum || data.isAlbum,
+                                    songs = data.songs,
+                                    nextPage = data.nextPage,
+                                    isLoading = false,
+                                    error = null
+                                )
+                            )
+                        }
+                    }
+                }
+                .onFailure { error ->
+                    _uiState.update { state ->
+                        val current = state.selectedPlaylistDetail
+                        if (current == null || current.url != url) {
+                            state
+                        } else {
+                            state.copy(
+                                selectedPlaylistDetail = current.copy(
+                                    isLoading = false,
+                                    error = playlistErrorMessage(error)
+                                )
+                            )
+                        }
+                    }
+                }
+        }
+    }
+
+    fun retryPlaylist() {
+        val current = _uiState.value.selectedPlaylistDetail ?: return
+        _uiState.update {
+            it.copy(selectedPlaylistDetail = current.copy(isLoading = true, error = null))
+        }
+        loadPlaylist(current.url, current.serviceId)
+    }
+
+    fun closePlaylist() {
+        playlistLoadJob?.cancel()
+        _uiState.update { it.copy(selectedPlaylistDetail = null) }
+    }
+
+    /** Memuat halaman lagu berikutnya (infinite scroll seperti di YouTube). */
+    fun loadMorePlaylistSongs() {
+        viewModelScope.launch { fetchNextPlaylistPage() }
+    }
+
+    /**
+     * Mengambil satu halaman lanjutan dan menempelkannya ke daftar. Diserialkan dengan mutex
+     * supaya scroll dan tombol Putar/Acak tidak mengambil halaman yang sama dua kali.
+     * Mengembalikan true kalau sebuah halaman berhasil ditambahkan.
+     */
+    private suspend fun fetchNextPlaylistPage(): Boolean = playlistPageMutex.withLock {
+        val current = _uiState.value.selectedPlaylistDetail ?: return@withLock false
+        val page = current.nextPage ?: return@withLock false
+        val url = current.url
+
+        _uiState.update { state ->
+            val d = state.selectedPlaylistDetail
+            if (d == null || d.url != url) {
+                state
+            } else {
+                state.copy(selectedPlaylistDetail = d.copy(isLoadingMore = true, loadMoreError = null))
+            }
+        }
+
+        var appended = false
+        repository.getMorePlaylistSongs(
+            serviceId = current.serviceId,
+            playlistUrl = url,
+            page = page,
+            fallbackArtist = current.uploaderName
+        )
+            .onSuccess { more ->
+                appended = true
+                _uiState.update { state ->
+                    val d = state.selectedPlaylistDetail
+                    if (d == null || d.url != url) {
+                        state
+                    } else {
+                        state.copy(
+                            selectedPlaylistDetail = d.copy(
+                                songs = d.songs + more.songs,
+                                nextPage = more.nextPage,
+                                isLoadingMore = false
+                            )
+                        )
+                    }
+                }
+            }
+            .onFailure { error ->
+                _uiState.update { state ->
+                    val d = state.selectedPlaylistDetail
+                    if (d == null || d.url != url) {
+                        state
+                    } else {
+                        state.copy(
+                            selectedPlaylistDetail = d.copy(
+                                isLoadingMore = false,
+                                loadMoreError = playlistErrorMessage(error)
+                            )
+                        )
+                    }
+                }
+            }
+        appended
+    }
+
+    /**
+     * Tombol Putar / Acak. Seperti di YouTube, yang diputar atau diacak adalah seluruh daftar,
+     * jadi sisa halaman dimuat dulu (dibatasi [MAX_PLAYLIST_QUEUE] lagu).
+     */
+    fun playPlaylist(shuffle: Boolean) {
+        val start = _uiState.value.selectedPlaylistDetail ?: return
+        if (start.songs.isEmpty() || start.isPreparingPlayback) return
+
+        viewModelScope.launch {
+            setPlaylistPreparing(start.url, true)
+            try {
+                while (true) {
+                    val d = _uiState.value.selectedPlaylistDetail
+                    if (d == null || d.url != start.url || !d.hasMore || d.songs.size >= MAX_PLAYLIST_QUEUE) break
+                    if (!fetchNextPlaylistPage()) break
+                }
+                val latest = _uiState.value.selectedPlaylistDetail
+                    ?.takeIf { it.url == start.url }
+                    ?: return@launch
+                val unique = latest.songs.distinctBy { it.id }
+                val queue = if (shuffle) unique.shuffled() else unique
+                if (queue.isNotEmpty()) {
+                    playSong(queue.first(), queue)
+                }
+            } finally {
+                setPlaylistPreparing(start.url, false)
+            }
+        }
+    }
+
+    /** Ketuk satu lagu: putar dari lagu itu dengan antrean berisi seluruh lagu yang termuat. */
+    fun playPlaylistSong(song: DummySong) {
+        val detail = _uiState.value.selectedPlaylistDetail ?: return
+        playSong(song, detail.songs.distinctBy { it.id })
+    }
+
+    private fun setPlaylistPreparing(url: String, preparing: Boolean) {
+        _uiState.update { state ->
+            val d = state.selectedPlaylistDetail
+            if (d == null || d.url != url) {
+                state
+            } else {
+                state.copy(selectedPlaylistDetail = d.copy(isPreparingPlayback = preparing))
+            }
+        }
+    }
+
+    private fun playlistErrorMessage(error: Throwable): String = when (error) {
+        is IOException -> "Tidak bisa terhubung. Periksa koneksi internet Anda."
+        else -> "Gagal memuat daftar putar. Coba lagi nanti."
+    }
+
     fun onPlaylistClick(playlistTitle: String) {
         onSearchQueryChange(playlistTitle)
     }
@@ -408,6 +614,8 @@ class MainViewModel @Inject constructor(
     }
 
     companion object {
+        private const val MAX_PLAYLIST_QUEUE = 300
+
         fun provideFactory(
             repository: MusicRepository,
             playerManager: MusicPlayerManager
