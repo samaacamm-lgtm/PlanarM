@@ -50,6 +50,7 @@ import com.example.planarm.ui.components.CoverPlaceholder
 import com.example.planarm.ui.components.MoodChip
 import com.example.planarm.ui.data.DummyData
 import com.example.planarm.ui.data.DummySong
+import com.example.planarm.ui.library.SongLibraryMenuItems
 import com.example.planarm.ui.main.MainViewModel
 import com.example.planarm.ui.theme.LocalHazeState
 import com.example.planarm.ui.theme.PlanarBackground
@@ -347,6 +348,7 @@ private fun RecommendationListItem(
                         onClick()
                     }
                 )
+                SongLibraryMenuItems(song) { showMenu = false }
                 DropdownMenuItem(
                     text = {
                         Text(

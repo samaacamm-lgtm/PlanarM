@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -36,17 +37,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.example.planarm.data.model.SearchResultItem
+import com.example.planarm.data.repository.AddSongResult
 import com.example.planarm.ui.components.MiniPlayerBar
 import com.example.planarm.ui.components.NavigationTab
 import com.example.planarm.ui.components.PlanarBottomNavigation
 import com.example.planarm.ui.data.DummySong
+import com.example.planarm.ui.library.AddToPlaylistSheet
+import com.example.planarm.ui.library.LocalSongLibraryActions
+import com.example.planarm.ui.library.PlaylistNameDialog
+import com.example.planarm.ui.library.SongLibraryActions
 import com.example.planarm.ui.main.MainViewModel
 import com.example.planarm.ui.screens.ArtistDetailScreen
 import com.example.planarm.ui.screens.CollectionScreen
+import com.example.planarm.ui.screens.CollectionSection
 import com.example.planarm.ui.screens.HomeScreen
 import com.example.planarm.ui.screens.NowPlayingScreen
 import com.example.planarm.ui.screens.PlaylistDetailScreen
@@ -115,10 +123,35 @@ fun PlanarMAppContent(viewModel: MainViewModel) {
     var isNowPlayingOpen by remember { mutableStateOf(false) }
     var isPlaylistOpen by remember { mutableStateOf(false) }
     var reopenPlaylistAfterArtist by remember { mutableStateOf(false) }
+    var collectionSection by remember { mutableStateOf<CollectionSection?>(null) }
+    var songToAdd by remember { mutableStateOf<DummySong?>(null) }
+    var createPlaylistForSong by remember { mutableStateOf<DummySong?>(null) }
 
+    val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
     val playbackState by viewModel.playbackState.collectAsState()
+    val libraryPlaylists by viewModel.library.playlists.collectAsState()
+    val downloadStates by viewModel.library.downloadStates.collectAsState()
+    val downloadedIds by viewModel.library.downloadedIds.collectAsState()
     val hazeState = remember { HazeState() }
+
+    // Aksi "Tambah ke daftar putar" / "Unduh" yang dipakai menu titik tiga di semua layar
+    val songLibraryActions = remember(downloadStates, downloadedIds) {
+        SongLibraryActions(
+            downloadStates = downloadStates,
+            downloadedIds = downloadedIds,
+            onAddToPlaylist = { song -> songToAdd = song },
+            onDownload = { song ->
+                viewModel.library.download(song)
+                Toast.makeText(context, "Mengunduh ${song.title}", Toast.LENGTH_SHORT).show()
+            },
+            onCancelDownload = { id -> viewModel.library.cancelDownload(id) },
+            onDeleteDownload = { id ->
+                viewModel.library.deleteDownload(id)
+                Toast.makeText(context, "Unduhan dihapus", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
 
     val navigateToArtist: (Int, String, String, String?, String?) -> Unit = { serviceId, channelUrl, name, avatarUrl, subscriberText ->
         reopenedFromNowPlaying = isNowPlayingOpen
@@ -160,27 +193,52 @@ fun PlanarMAppContent(viewModel: MainViewModel) {
         viewModel.openPlaylist(playlist)
     }
 
+    val navigateToLocalPlaylist: (Long) -> Unit = { playlistId ->
+        reopenPlaylistAfterArtist = false
+        isPlaylistOpen = true
+        viewModel.openLocalPlaylist(playlistId)
+    }
+
+    val navigateToSavedPlaylist: (com.example.planarm.data.local.entity.SavedPlaylistEntity) -> Unit = { saved ->
+        navigateToPlaylist(
+            SearchResultItem.Playlist(
+                id = saved.playlistUrl,
+                title = saved.title,
+                uploaderName = saved.uploaderName,
+                thumbnailUrl = saved.thumbnailUrl,
+                playlistUrl = saved.playlistUrl
+            )
+        )
+    }
+
     val closePlaylistScreen: () -> Unit = {
         isPlaylistOpen = false
         reopenPlaylistAfterArtist = false
         viewModel.closePlaylist()
     }
 
+    val isCollectionSectionOpen = currentTab == NavigationTab.KOLEKSI && collectionSection != null
+
     BackHandler(
         enabled = isNowPlayingOpen ||
             isPlaylistOpen ||
             artistRoute != null ||
+            isCollectionSectionOpen ||
             currentTab != NavigationTab.BERANDA
     ) {
         when {
             isNowPlayingOpen -> isNowPlayingOpen = false
             isPlaylistOpen -> closePlaylistScreen()
             artistRoute != null -> navigateBackFromArtist()
+            isCollectionSectionOpen -> collectionSection = null
             currentTab != NavigationTab.BERANDA -> currentTab = NavigationTab.BERANDA
         }
     }
 
-    CompositionLocalProvider(LocalHazeState provides hazeState) {
+    CompositionLocalProvider(
+        LocalHazeState provides hazeState,
+        LocalSongLibraryActions provides songLibraryActions
+    ) {
         SharedTransitionLayout {
             AnimatedContent(
                 targetState = isNowPlayingOpen,
@@ -208,6 +266,8 @@ fun PlanarMAppContent(viewModel: MainViewModel) {
                             )
                             NavigationTab.KOLEKSI -> CollectionScreen(
                                 viewModel = viewModel,
+                                section = collectionSection,
+                                onSectionChange = { collectionSection = it },
                                 onOpenSongArtist = navigateToSongArtist,
                                 onOpenSubscribedArtist = { artist ->
                                     navigateToArtist(
@@ -217,7 +277,9 @@ fun PlanarMAppContent(viewModel: MainViewModel) {
                                         artist.avatarUrl,
                                         artist.subscriberCountText
                                     )
-                                }
+                                },
+                                onOpenLocalPlaylist = navigateToLocalPlaylist,
+                                onOpenSavedPlaylist = navigateToSavedPlaylist
                             )
                         }
 
@@ -277,6 +339,9 @@ fun PlanarMAppContent(viewModel: MainViewModel) {
                                     reopenedFromNowPlaying = false
                                     viewModel.closeArtistChannel()
                                     closePlaylistScreen()
+                                    if (tab == NavigationTab.KOLEKSI && currentTab == NavigationTab.KOLEKSI) {
+                                        collectionSection = null
+                                    }
                                     currentTab = tab
                                 }
                             )
@@ -299,6 +364,44 @@ fun PlanarMAppContent(viewModel: MainViewModel) {
                     )
                 }
             }
+        }
+
+        // Lembar "Tambah ke daftar putar" dan dialog buat daftar putar (dipicu dari menu lagu mana pun)
+        songToAdd?.let { song ->
+            AddToPlaylistSheet(
+                song = song,
+                playlists = libraryPlaylists,
+                onPickPlaylist = { playlist ->
+                    songToAdd = null
+                    viewModel.library.addSongToPlaylist(playlist.id, song) { result ->
+                        val message = if (result == AddSongResult.ADDED) {
+                            "Ditambahkan ke ${playlist.name}"
+                        } else {
+                            "Sudah ada di ${playlist.name}"
+                        }
+                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onCreatePlaylist = {
+                    createPlaylistForSong = song
+                    songToAdd = null
+                },
+                onDismiss = { songToAdd = null }
+            )
+        }
+
+        createPlaylistForSong?.let { song ->
+            PlaylistNameDialog(
+                title = "Daftar putar baru",
+                confirmLabel = "Buat dan tambahkan",
+                onConfirm = { name ->
+                    createPlaylistForSong = null
+                    viewModel.library.createPlaylist(name, firstSong = song) {
+                        Toast.makeText(context, "Ditambahkan ke $name", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onDismiss = { createPlaylistForSong = null }
+            )
         }
     }
 }

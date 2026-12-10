@@ -82,6 +82,7 @@ import com.example.planarm.ui.components.CoverPlaceholder
 import com.example.planarm.ui.components.GlassSurface
 import com.example.planarm.ui.data.DummyData
 import com.example.planarm.ui.data.DummySong
+import com.example.planarm.ui.library.SongLibraryMenuItems
 import com.example.planarm.ui.main.MainViewModel
 import com.example.planarm.ui.theme.PlanarAccent
 import com.example.planarm.ui.theme.PlanarBackground
@@ -289,6 +290,7 @@ fun NowPlayingScreen(
                                             showQueueSheet = false
                                         }
                                     )
+                                    SongLibraryMenuItems(queueSong) { showRowMenu = false }
                                     DropdownMenuItem(
                                         text = {
                                             Text(
@@ -463,6 +465,7 @@ fun NowPlayingScreenContent(
                                 onQueueClick()
                             }
                         )
+                        SongLibraryMenuItems(song) { showTopOptions = false }
                     }
                 }
             }

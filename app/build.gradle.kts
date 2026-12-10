@@ -15,8 +15,8 @@ android {
         applicationId = "com.example.planarm"
         minSdk = 24
         targetSdk = 34
-        versionCode = 3
-        versionName = "0.0.3-pre-alpha"
+        versionCode = 4
+        versionName = "0.0.4-pre-alpha"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

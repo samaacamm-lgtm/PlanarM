@@ -32,13 +32,10 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -58,7 +55,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
+import com.example.planarm.data.local.entity.SavedPlaylistEntity
 import com.example.planarm.data.local.entity.SubscribedArtistEntity
+import com.example.planarm.ui.library.PlaylistNameDialog
+import com.example.planarm.ui.library.SongLibraryMenuItems
 import com.example.planarm.ui.components.CoverPlaceholder
 import com.example.planarm.ui.components.GlassSurface
 import com.example.planarm.ui.data.DummyData
@@ -76,119 +76,135 @@ import com.example.planarm.ui.theme.PlanarTextPrimary
 import com.example.planarm.ui.theme.PlanarTextSecondary
 import dev.chrisbanes.haze.hazeSource
 
-private data class CollectionCategoryItem(
-    val title: String,
-    val icon: ImageVector
-)
+/** Bagian-bagian di tab Koleksi. */
+enum class CollectionSection(val title: String, val icon: ImageVector) {
+    PLAYLISTS("Daftar Putar", Icons.AutoMirrored.Outlined.QueueMusic),
+    ARTISTS("Artis", Icons.Outlined.Mic),
+    ALBUMS("Album", Icons.Outlined.Album),
+    SONGS("Lagu", Icons.Outlined.MusicNote),
+    DOWNLOADS("Unduhan", Icons.Outlined.DownloadForOffline)
+}
 
-private val collectionCategories = listOf(
-    CollectionCategoryItem("Daftar Putar", Icons.AutoMirrored.Outlined.QueueMusic),
-    CollectionCategoryItem("Artis", Icons.Outlined.Mic),
-    CollectionCategoryItem("Album", Icons.Outlined.Album),
-    CollectionCategoryItem("Lagu", Icons.Outlined.MusicNote),
-    CollectionCategoryItem("Unduhan", Icons.Outlined.DownloadForOffline)
-)
-
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Tab Koleksi. Semua isinya berasal dari database: daftar putar buatan pengguna, artis yang
+ * dilanggan, album yang disimpan, lagu yang disukai, dan unduhan.
+ *
+ * [section] di-hoist ke MainActivity supaya tombol kembali sistem bisa menutup sebuah bagian
+ * tanpa bertabrakan dengan layar Album/Playlist yang terbuka di atasnya.
+ */
 @Composable
 fun CollectionScreen(
     viewModel: MainViewModel,
+    section: CollectionSection?,
+    onSectionChange: (CollectionSection?) -> Unit,
     onOpenSongArtist: (DummySong) -> Unit = {},
-    onOpenSubscribedArtist: (SubscribedArtistEntity) -> Unit = {}
+    onOpenSubscribedArtist: (SubscribedArtistEntity) -> Unit = {},
+    onOpenLocalPlaylist: (Long) -> Unit = {},
+    onOpenSavedPlaylist: (SavedPlaylistEntity) -> Unit = {}
 ) {
+    val library = viewModel.library
     val likedSongs by viewModel.likedSongs.collectAsState()
     val subscribedArtists by viewModel.subscribedArtists.collectAsState()
-    var showArtistsSheet by remember { mutableStateOf(false) }
+    val playlists by library.playlists.collectAsState()
+    val savedAlbums by library.savedAlbums.collectAsState()
+    val savedOthers by library.savedOtherPlaylists.collectAsState()
+    val downloads by library.downloads.collectAsState()
+    val downloadedSongs by library.downloadedSongs.collectAsState()
+    val downloadStates by library.downloadStates.collectAsState()
+    val pendingDownloads by library.pendingDownloads.collectAsState()
+    val recentlyAdded by library.recentlyAdded.collectAsState()
 
-    CollectionScreenContent(
-        newlyAddedSongs = likedSongs.ifEmpty { DummyData.recentlyPlayed },
-        onSongClick = { song -> viewModel.playSong(song, likedSongs.ifEmpty { DummyData.recentlyPlayed }) },
-        onViewArtistClick = onOpenSongArtist,
-        onMenuClick = {},
-        onCategoryClick = { category ->
-            if (category == "Artis") {
-                showArtistsSheet = true
-            }
-        }
-    )
+    val back = { onSectionChange(null) }
 
-    if (showArtistsSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showArtistsSheet = false },
-            sheetState = rememberModalBottomSheetState(),
-            containerColor = PlanarSurface
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = PlanarDimens.ScreenPadding, vertical = 16.dp)
-            ) {
-                Text(
-                    text = "Artis Diikuti",
-                    color = PlanarTextPrimary,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    modifier = Modifier.padding(bottom = 14.dp)
-                )
+    when (section) {
+        null -> {
+            var showCreateDialog by remember { mutableStateOf(false) }
 
-                if (subscribedArtists.isEmpty()) {
-                    Text(
-                        text = "Belum ada artis yang diikuti. Tekan Berlangganan di halaman profil artis.",
-                        color = PlanarTextSecondary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(bottom = 28.dp)
-                    )
-                } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(300.dp)
-                    ) {
-                        items(subscribedArtists, key = { it.channelUrl }) { artist ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        showArtistsSheet = false
-                                        onOpenSubscribedArtist(artist)
-                                    }
-                                    .padding(vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                CoverPlaceholder(
-                                    color = CoverPurple,
-                                    size = 52.dp,
-                                    cornerRadius = 26.dp,
-                                    imageUrl = artist.avatarUrl,
-                                    contentDescription = "Foto ${artist.name}",
-                                    modifier = Modifier.clip(CircleShape)
-                                )
-                                Spacer(modifier = Modifier.width(14.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = artist.name,
-                                        color = PlanarTextPrimary,
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = artist.subscriberCountText ?: "Artis",
-                                        color = PlanarTextSecondary,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
+            CollectionScreenContent(
+                newlyAddedSongs = recentlyAdded,
+                counts = mapOf(
+                    CollectionSection.PLAYLISTS to (playlists.size + savedOthers.size),
+                    CollectionSection.ARTISTS to subscribedArtists.size,
+                    CollectionSection.ALBUMS to savedAlbums.size,
+                    CollectionSection.SONGS to likedSongs.size,
+                    CollectionSection.DOWNLOADS to downloads.size
+                ),
+                onSongClick = { song -> viewModel.playSong(song, recentlyAdded) },
+                onViewArtistClick = onOpenSongArtist,
+                onCreatePlaylistClick = { showCreateDialog = true },
+                onCategoryClick = { onSectionChange(it) }
+            )
+
+            if (showCreateDialog) {
+                PlaylistNameDialog(
+                    title = "Daftar putar baru",
+                    confirmLabel = "Buat",
+                    onConfirm = { name ->
+                        showCreateDialog = false
+                        library.createPlaylist(name) {
+                            onSectionChange(CollectionSection.PLAYLISTS)
                         }
-                    }
-                }
+                    },
+                    onDismiss = { showCreateDialog = false }
+                )
             }
         }
+
+        CollectionSection.PLAYLISTS -> PlaylistsSection(
+            playlists = playlists,
+            savedPlaylists = savedOthers,
+            onBack = back,
+            onCreate = { name -> library.createPlaylist(name) },
+            onOpenLocal = onOpenLocalPlaylist,
+            onRename = { id, name -> library.renamePlaylist(id, name) },
+            onDelete = { id -> library.deletePlaylist(id) },
+            onOpenSaved = onOpenSavedPlaylist,
+            onRemoveSaved = { url -> library.removeSavedPlaylist(url) }
+        )
+
+        CollectionSection.ARTISTS -> ArtistsSection(
+            artists = subscribedArtists,
+            onBack = back,
+            onOpenArtist = onOpenSubscribedArtist,
+            onUnsubscribe = { artist -> viewModel.unsubscribeArtist(artist) }
+        )
+
+        CollectionSection.ALBUMS -> AlbumsSection(
+            albums = savedAlbums,
+            onBack = back,
+            onOpenAlbum = onOpenSavedPlaylist,
+            onRemove = { url -> library.removeSavedPlaylist(url) }
+        )
+
+        CollectionSection.SONGS -> LikedSongsSection(
+            songs = likedSongs,
+            onBack = back,
+            onPlay = { song -> viewModel.playSong(song, likedSongs) },
+            onShuffle = {
+                val queue = likedSongs.shuffled()
+                queue.firstOrNull()?.let { viewModel.playSong(it, queue) }
+            },
+            onUnlike = { song -> viewModel.toggleLikeSong(song) },
+            onOpenArtist = onOpenSongArtist
+        )
+
+        CollectionSection.DOWNLOADS -> DownloadsSection(
+            downloads = downloads,
+            songs = downloadedSongs,
+            pending = pendingDownloads,
+            states = downloadStates,
+            onBack = back,
+            onPlay = { song -> viewModel.playSong(song, downloadedSongs) },
+            onShuffle = {
+                val queue = downloadedSongs.shuffled()
+                queue.firstOrNull()?.let { viewModel.playSong(it, queue) }
+            },
+            onDelete = { id -> library.deleteDownload(id) },
+            onCancel = { id -> library.cancelDownload(id) },
+            onRetry = { song -> library.download(song) },
+            onDeleteAll = { library.deleteAllDownloads() },
+            onOpenArtist = onOpenSongArtist
+        )
     }
 }
 
@@ -197,9 +213,11 @@ fun CollectionScreenContent(
     newlyAddedSongs: List<DummySong>,
     onSongClick: (DummySong) -> Unit,
     onViewArtistClick: (DummySong) -> Unit = {},
-    onMenuClick: () -> Unit,
-    onCategoryClick: (String) -> Unit
+    onCreatePlaylistClick: () -> Unit = {},
+    onCategoryClick: (CollectionSection) -> Unit,
+    counts: Map<CollectionSection, Int> = emptyMap()
 ) {
+    var showTopMenu by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val hazeState = LocalHazeState.current
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -243,31 +261,53 @@ fun CollectionScreenContent(
                     fontWeight = FontWeight.ExtraBold
                 )
 
-                IconButton(
-                    onClick = onMenuClick,
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    GlassSurface(
-                        modifier = Modifier.size(46.dp),
-                        shape = CircleShape,
-                        hazeState = null
+                Box {
+                    IconButton(
+                        onClick = { showTopMenu = true },
+                        modifier = Modifier.size(48.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.MoreVert,
-                            contentDescription = "Menu koleksi",
-                            tint = PlanarTextPrimary,
-                            modifier = Modifier.size(22.dp)
+                        GlassSurface(
+                            modifier = Modifier.size(46.dp),
+                            shape = CircleShape,
+                            hazeState = null
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.MoreVert,
+                                contentDescription = "Menu koleksi",
+                                tint = PlanarTextPrimary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                    DropdownMenu(
+                        expanded = showTopMenu,
+                        onDismissRequest = { showTopMenu = false },
+                        containerColor = PlanarSurface
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Buat daftar putar", color = PlanarTextPrimary) },
+                            onClick = {
+                                showTopMenu = false
+                                onCreatePlaylistClick()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Lihat unduhan", color = PlanarTextPrimary) },
+                            onClick = {
+                                showTopMenu = false
+                                onCategoryClick(CollectionSection.DOWNLOADS)
+                            }
                         )
                     }
                 }
             }
         }
 
-        items(collectionCategories) { category ->
+        items(CollectionSection.entries) { category ->
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onCategoryClick(category.title) }
+                    .clickable { onCategoryClick(category) }
             ) {
                 Row(
                     modifier = Modifier
@@ -287,8 +327,18 @@ fun CollectionScreenContent(
                         text = category.title,
                         color = PlanarTextPrimary,
                         fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
                     )
+                    val count = counts[category] ?: 0
+                    if (count > 0) {
+                        Text(
+                            text = count.toString(),
+                            color = PlanarTextSecondary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                 }
                 HorizontalDivider(
                     color = PlanarDivider,
@@ -311,6 +361,20 @@ fun CollectionScreenContent(
                     .padding(horizontal = PlanarDimens.ScreenPadding)
                     .padding(top = 26.dp, bottom = 14.dp)
             )
+        }
+
+        if (newlyAddedSongs.isEmpty()) {
+            item(key = "recent_empty") {
+                Text(
+                    text = "Lagu yang kamu sukai, unduh, atau masukkan ke daftar putar akan muncul di sini.",
+                    color = PlanarTextSecondary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .padding(horizontal = PlanarDimens.ScreenPadding)
+                        .padding(bottom = 12.dp)
+                )
+            }
         }
 
         items(gridRows) { rowSongs ->
@@ -345,7 +409,7 @@ private fun CollectionGridCard(
     modifier: Modifier = Modifier
 ) {
     var showMenu by remember { mutableStateOf(false) }
-    val hasArtistUrl = true
+    val hasArtistUrl = !song.uploaderUrl.isNullOrBlank()
 
     Column(
         modifier = modifier
@@ -408,6 +472,7 @@ private fun CollectionGridCard(
                             onClick()
                         }
                     )
+                    SongLibraryMenuItems(song) { showMenu = false }
                     DropdownMenuItem(
                         text = {
                             Text(
@@ -434,8 +499,8 @@ private fun CollectionScreenPreview() {
         CollectionScreenContent(
             newlyAddedSongs = DummyData.recentlyPlayed,
             onSongClick = {},
-            onMenuClick = {},
-            onCategoryClick = {}
+            onCategoryClick = {},
+            counts = mapOf(CollectionSection.SONGS to 3)
         )
     }
 }

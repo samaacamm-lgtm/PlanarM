@@ -74,6 +74,7 @@ import com.example.planarm.ui.components.DiagonalStripePattern
 import com.example.planarm.ui.components.GlassSurface
 import com.example.planarm.ui.data.DummyData
 import com.example.planarm.ui.data.DummySong
+import com.example.planarm.ui.library.SongLibraryMenuItems
 import com.example.planarm.ui.main.MainViewModel
 import com.example.planarm.ui.theme.CoverBlue
 import com.example.planarm.ui.theme.LocalHazeState
@@ -771,6 +772,7 @@ private fun NumberedArtistSongRow(
                         onToggleLike()
                     }
                 )
+                SongLibraryMenuItems(song) { showMenu = false }
             }
         }
     }

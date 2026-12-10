@@ -4,10 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.planarm.data.local.entity.SubscribedArtistEntity
+import com.example.planarm.data.download.DownloadManager
 import com.example.planarm.data.model.ArtistDetail
 import com.example.planarm.data.model.PlaylistDetail
 import com.example.planarm.data.model.SearchResultItem
 import com.example.planarm.data.model.isAlbumPlaylistUrl
+import com.example.planarm.data.repository.LibraryRepository
 import com.example.planarm.data.repository.MusicRepository
 import com.example.planarm.player.MusicPlayerManager
 import com.example.planarm.player.PlaybackState
@@ -41,8 +43,18 @@ import javax.inject.Inject
 @HiltViewModel
 class MainViewModel @Inject constructor(
     private val repository: MusicRepository,
-    private val playerManager: MusicPlayerManager
+    private val playerManager: MusicPlayerManager,
+    libraryRepository: LibraryRepository,
+    downloadManager: DownloadManager
 ) : ViewModel() {
+
+    /** Daftar putar buatan pengguna, album tersimpan, unduhan, dan lagu yang baru ditambahkan. */
+    val library = LibraryController(
+        repository = libraryRepository,
+        likedSongEntities = repository.getLikedSongs(),
+        downloadManager = downloadManager,
+        scope = viewModelScope
+    )
 
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
@@ -50,6 +62,7 @@ class MainViewModel @Inject constructor(
     private var searchJob: Job? = null
     private var artistLoadJob: Job? = null
     private var playlistLoadJob: Job? = null
+    private var localPlaylistJob: Job? = null
     private val playlistPageMutex = Mutex()
     private val likedSongFlows = mutableMapOf<String, StateFlow<Boolean>>()
     private val subscribedArtistFlows = mutableMapOf<String, StateFlow<Boolean>>()
@@ -394,8 +407,41 @@ class MainViewModel @Inject constructor(
             isAlbum = isAlbumPlaylistUrl(playlist.playlistUrl),
             isLoading = true
         )
+        localPlaylistJob?.cancel()
         _uiState.update { it.copy(selectedPlaylistDetail = initial) }
         loadPlaylist(initial.url, initial.serviceId)
+    }
+
+    /** Membuka daftar putar buatan pengguna; isinya otomatis ikut berubah saat diedit. */
+    fun openLocalPlaylist(id: Long) {
+        playlistLoadJob?.cancel()
+        localPlaylistJob?.cancel()
+        _uiState.update {
+            it.copy(
+                selectedPlaylistDetail = PlaylistDetail(
+                    url = LibraryController.localPlaylistUrl(id),
+                    localPlaylistId = id,
+                    isLoading = true
+                )
+            )
+        }
+        localPlaylistJob = viewModelScope.launch {
+            library.localPlaylistDetail(id).collect { detail ->
+                if (detail == null) return@collect
+                _uiState.update { state ->
+                    val current = state.selectedPlaylistDetail
+                    if (current?.localPlaylistId == id) {
+                        state.copy(
+                            selectedPlaylistDetail = detail.copy(
+                                isPreparingPlayback = current.isPreparingPlayback
+                            )
+                        )
+                    } else {
+                        state
+                    }
+                }
+            }
+        }
     }
 
     private fun loadPlaylist(url: String, serviceId: Int) {
@@ -454,6 +500,7 @@ class MainViewModel @Inject constructor(
 
     fun closePlaylist() {
         playlistLoadJob?.cancel()
+        localPlaylistJob?.cancel()
         _uiState.update { it.copy(selectedPlaylistDetail = null) }
     }
 
@@ -534,11 +581,7 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch {
             setPlaylistPreparing(start.url, true)
             try {
-                while (true) {
-                    val d = _uiState.value.selectedPlaylistDetail
-                    if (d == null || d.url != start.url || !d.hasMore || d.songs.size >= MAX_PLAYLIST_QUEUE) break
-                    if (!fetchNextPlaylistPage()) break
-                }
+                loadAllPlaylistSongs(start.url)
                 val latest = _uiState.value.selectedPlaylistDetail
                     ?.takeIf { it.url == start.url }
                     ?: return@launch
@@ -550,6 +593,50 @@ class MainViewModel @Inject constructor(
             } finally {
                 setPlaylistPreparing(start.url, false)
             }
+        }
+    }
+
+    /** Memuat sisa halaman daftar putar (dibatasi [MAX_PLAYLIST_QUEUE] lagu). */
+    private suspend fun loadAllPlaylistSongs(url: String) {
+        while (true) {
+            val d = _uiState.value.selectedPlaylistDetail
+            if (d == null || d.url != url || !d.hasMore || d.songs.size >= MAX_PLAYLIST_QUEUE) break
+            if (!fetchNextPlaylistPage()) break
+        }
+    }
+
+    /** Simpan / hapus album atau daftar putar yang sedang dibuka dari koleksi. */
+    fun toggleSaveCurrentPlaylist() {
+        _uiState.value.selectedPlaylistDetail?.let { library.toggleSavePlaylist(it) }
+    }
+
+    /** Unduh semua lagu di album/daftar putar yang sedang dibuka. */
+    fun downloadCurrentPlaylist() {
+        val start = _uiState.value.selectedPlaylistDetail ?: return
+        viewModelScope.launch {
+            setPlaylistPreparing(start.url, true)
+            try {
+                loadAllPlaylistSongs(start.url)
+                val latest = _uiState.value.selectedPlaylistDetail
+                    ?.takeIf { it.url == start.url }
+                    ?: return@launch
+                library.downloadAll(latest.songs.distinctBy { it.id })
+            } finally {
+                setPlaylistPreparing(start.url, false)
+            }
+        }
+    }
+
+    /** Berhenti berlangganan artis dari tab Koleksi. */
+    fun unsubscribeArtist(artist: SubscribedArtistEntity) {
+        viewModelScope.launch {
+            repository.toggleSubscribeArtist(
+                channelUrl = artist.channelUrl,
+                serviceId = artist.serviceId,
+                name = artist.name,
+                avatarUrl = artist.avatarUrl,
+                subscriberCountText = artist.subscriberCountText
+            )
         }
     }
 
@@ -618,11 +705,13 @@ class MainViewModel @Inject constructor(
 
         fun provideFactory(
             repository: MusicRepository,
-            playerManager: MusicPlayerManager
+            playerManager: MusicPlayerManager,
+            libraryRepository: LibraryRepository,
+            downloadManager: DownloadManager
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return MainViewModel(repository, playerManager) as T
+                return MainViewModel(repository, playerManager, libraryRepository, downloadManager) as T
             }
         }
     }

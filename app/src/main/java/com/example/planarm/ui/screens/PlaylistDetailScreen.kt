@@ -1,6 +1,7 @@
 package com.example.planarm.ui.screens
 
 import android.content.Intent
+import android.widget.Toast
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -77,6 +78,9 @@ import com.example.planarm.data.model.PlaylistDetail
 import com.example.planarm.ui.components.CoverPlaceholder
 import com.example.planarm.ui.components.DiagonalStripePattern
 import com.example.planarm.ui.components.GlassSurface
+import com.example.planarm.ui.library.ConfirmDialog
+import com.example.planarm.ui.library.PlaylistNameDialog
+import com.example.planarm.ui.library.SongLibraryMenuItems
 import com.example.planarm.ui.data.DummySong
 import com.example.planarm.ui.main.MainViewModel
 import com.example.planarm.ui.theme.CoverPurple
@@ -106,6 +110,10 @@ fun PlaylistDetailScreen(
     val playbackState by viewModel.playbackState.collectAsState()
     val likedSongs by viewModel.likedSongs.collectAsState()
     val likedSongIds = remember(likedSongs) { likedSongs.map { it.id }.toSet() }
+    val isSaved by remember(playlist.url) {
+        viewModel.library.isPlaylistSaved(playlist.url)
+    }.collectAsState()
+    val localId = playlist.localPlaylistId
 
     PlaylistDetailScreenContent(
         playlist = playlist,
@@ -130,6 +138,19 @@ fun PlaylistDetailScreen(
             if (url.isNotBlank()) {
                 onOpenArtist(song.serviceId, url, song.artist, null, null)
             }
+        },
+        isSaved = isSaved,
+        onToggleSave = { viewModel.toggleSaveCurrentPlaylist() },
+        onDownloadAll = { viewModel.downloadCurrentPlaylist() },
+        onRenameLocal = { name ->
+            if (localId != null) viewModel.library.renamePlaylist(localId, name)
+        },
+        onDeleteLocal = {
+            if (localId != null) viewModel.library.deletePlaylist(localId)
+            onBackClick()
+        },
+        onRemoveSong = { song ->
+            if (localId != null) viewModel.library.removeSongFromPlaylist(localId, song.id)
         }
     )
 }
@@ -148,8 +169,16 @@ fun PlaylistDetailScreenContent(
     onSongClick: (DummySong) -> Unit,
     onToggleLikeSong: (DummySong) -> Unit,
     onHeaderArtistClick: () -> Unit,
-    onSongArtistClick: (DummySong) -> Unit
+    onSongArtistClick: (DummySong) -> Unit,
+    isSaved: Boolean = false,
+    onToggleSave: () -> Unit = {},
+    onDownloadAll: () -> Unit = {},
+    onRenameLocal: (String) -> Unit = {},
+    onDeleteLocal: () -> Unit = {},
+    onRemoveSong: (DummySong) -> Unit = {}
 ) {
+    var showRenameDialog by remember { mutableStateOf(false) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val hazeState = LocalHazeState.current
     val context = LocalContext.current
@@ -230,7 +259,11 @@ fun PlaylistDetailScreenContent(
                 playlist.songs.isEmpty() && !playlist.hasMore -> {
                     item(key = "empty") {
                         Text(
-                            text = "Belum ada lagu yang bisa diputar di sini.",
+                            text = if (playlist.isLocal) {
+                                "Daftar putar ini masih kosong. Tambahkan lagu lewat menu titik tiga di lagu mana pun."
+                            } else {
+                                "Belum ada lagu yang bisa diputar di sini."
+                            },
                             color = PlanarTextSecondary,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Medium,
@@ -260,7 +293,12 @@ fun PlaylistDetailScreenContent(
                             isLiked = song.id in likedSongIds,
                             onClick = { onSongClick(song) },
                             onToggleLike = { onToggleLikeSong(song) },
-                            onArtistClick = { onSongArtistClick(song) }
+                            onArtistClick = { onSongArtistClick(song) },
+                            onRemoveFromPlaylist = if (playlist.isLocal) {
+                                { onRemoveSong(song) }
+                            } else {
+                                null
+                            }
                         )
                     }
 
@@ -405,25 +443,99 @@ fun PlaylistDetailScreenContent(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Bagikan", color = PlanarTextPrimary) },
-                            enabled = playlist.url.isNotBlank(),
+                            text = { Text("Unduh semua", color = PlanarTextPrimary) },
+                            enabled = canPlay,
                             onClick = {
                                 showTopMenu = false
-                                val send = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_SUBJECT, playlist.title)
-                                    putExtra(Intent.EXTRA_TEXT, playlist.url)
-                                }
-                                context.startActivity(
-                                    Intent.createChooser(send, null)
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                )
+                                onDownloadAll()
+                                Toast.makeText(
+                                    context,
+                                    "Mengunduh lagu di ${playlist.title.ifBlank { playlist.kindLabel }}",
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             }
                         )
+                        if (playlist.isLocal) {
+                            DropdownMenuItem(
+                                text = { Text("Ganti nama", color = PlanarTextPrimary) },
+                                onClick = {
+                                    showTopMenu = false
+                                    showRenameDialog = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Hapus daftar putar", color = PlanarTextPrimary) },
+                                onClick = {
+                                    showTopMenu = false
+                                    showDeleteDialog = true
+                                }
+                            )
+                        } else {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (isSaved) "Hapus dari koleksi" else "Simpan ke koleksi",
+                                        color = PlanarTextPrimary
+                                    )
+                                },
+                                enabled = !playlist.isLoading && playlist.error == null,
+                                onClick = {
+                                    showTopMenu = false
+                                    onToggleSave()
+                                    Toast.makeText(
+                                        context,
+                                        if (isSaved) "Dihapus dari koleksi" else "Disimpan ke koleksi",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Bagikan", color = PlanarTextPrimary) },
+                                enabled = playlist.url.isNotBlank(),
+                                onClick = {
+                                    showTopMenu = false
+                                    val send = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_SUBJECT, playlist.title)
+                                        putExtra(Intent.EXTRA_TEXT, playlist.url)
+                                    }
+                                    context.startActivity(
+                                        Intent.createChooser(send, null)
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+
+    if (showRenameDialog) {
+        PlaylistNameDialog(
+            title = "Ganti nama",
+            confirmLabel = "Simpan",
+            initialName = playlist.title,
+            onConfirm = { name ->
+                showRenameDialog = false
+                onRenameLocal(name)
+            },
+            onDismiss = { showRenameDialog = false }
+        )
+    }
+
+    if (showDeleteDialog) {
+        ConfirmDialog(
+            title = "Hapus daftar putar?",
+            message = "\"${playlist.title}\" akan dihapus. Lagu di dalamnya tidak ikut terhapus dari perpustakaanmu.",
+            confirmLabel = "Hapus",
+            onConfirm = {
+                showDeleteDialog = false
+                onDeleteLocal()
+            },
+            onDismiss = { showDeleteDialog = false }
+        )
     }
 }
 
@@ -671,7 +783,8 @@ private fun PlaylistTrackRow(
     isLiked: Boolean,
     onClick: () -> Unit,
     onToggleLike: () -> Unit,
-    onArtistClick: () -> Unit
+    onArtistClick: () -> Unit,
+    onRemoveFromPlaylist: (() -> Unit)? = null
 ) {
     var showMenu by remember { mutableStateOf(false) }
     val titleColor = if (isCurrent) PlanarAccent else PlanarTextPrimary
@@ -789,6 +902,16 @@ private fun PlaylistTrackRow(
                         onClick()
                     }
                 )
+                SongLibraryMenuItems(song) { showMenu = false }
+                if (onRemoveFromPlaylist != null) {
+                    DropdownMenuItem(
+                        text = { Text("Hapus dari daftar putar", color = PlanarTextPrimary) },
+                        onClick = {
+                            showMenu = false
+                            onRemoveFromPlaylist()
+                        }
+                    )
+                }
                 DropdownMenuItem(
                     text = {
                         Text(

@@ -26,8 +26,13 @@ data class PlaylistDetail(
     val isLoadingMore: Boolean = false,
     val isPreparingPlayback: Boolean = false,
     val loadMoreError: String? = null,
-    val error: String? = null
+    val error: String? = null,
+    /** Terisi kalau ini daftar putar buatan pengguna (disimpan di database lokal). */
+    val localPlaylistId: Long? = null
 ) {
+    val isLocal: Boolean
+        get() = localPlaylistId != null
+
     val hasMore: Boolean
         get() = nextPage != null
 

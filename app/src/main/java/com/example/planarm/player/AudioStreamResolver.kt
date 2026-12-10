@@ -9,9 +9,22 @@ interface AudioStreamResolver {
     suspend fun getAudioUrl(videoId: String): String
 }
 
-class AudioStreamResolverImpl : AudioStreamResolver {
+/**
+ * @param offlineLookup mengembalikan URI file lokal kalau lagu sudah diunduh, atau null.
+ * Lagu yang sudah diunduh diputar dari file (bisa offline) dan tidak memanggil YouTube lagi.
+ */
+class AudioStreamResolverImpl(
+    private val offlineLookup: suspend (String) -> String? = { null }
+) : AudioStreamResolver {
     override suspend fun getAudioUrl(videoId: String): String {
         return withContext(Dispatchers.IO) {
+            val offline = try {
+                offlineLookup(videoId)
+            } catch (e: Exception) {
+                null
+            }
+            if (offline != null) return@withContext offline
+
             try {
                 if (videoId.length < 5) {
                     FALLBACK_STREAM_URL
