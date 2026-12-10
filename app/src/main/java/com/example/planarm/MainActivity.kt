@@ -253,45 +253,59 @@ fun PlanarMAppContent(viewModel: MainViewModel) {
             ) { nowPlaying ->
                 if (!nowPlaying) {
                     Box(modifier = Modifier.fillMaxSize()) {
+                        // Haze memburamkan SEMUA sumber yang aktif, termasuk layar yang sudah tertutup
+                        // overlay. Layar yang tertutup tidak boleh jadi sumber, kalau tidak bar kaca
+                        // di bawah menampilkan isinya (mis. hasil pencarian) secara berantakan.
+                        val showArtistOverlay =
+                            artistRoute != null && uiState.selectedArtistDetail != null
+                        val showPlaylistOverlay =
+                            isPlaylistOpen && uiState.selectedPlaylistDetail != null
+                        val tabHaze = if (showArtistOverlay || showPlaylistOverlay) null else hazeState
+                        val artistHaze = if (showPlaylistOverlay) null else hazeState
+
                         // Underlying tab stays mounted so scroll position is preserved
-                        when (currentTab) {
-                            NavigationTab.BERANDA -> HomeScreen(
-                                viewModel = viewModel,
-                                onOpenArtist = navigateToSongArtist
-                            )
-                            NavigationTab.CARI -> SearchScreen(
-                                viewModel = viewModel,
-                                onOpenArtist = navigateToArtist,
-                                onOpenPlaylist = navigateToPlaylist
-                            )
-                            NavigationTab.KOLEKSI -> CollectionScreen(
-                                viewModel = viewModel,
-                                section = collectionSection,
-                                onSectionChange = { collectionSection = it },
-                                onOpenSongArtist = navigateToSongArtist,
-                                onOpenSubscribedArtist = { artist ->
-                                    navigateToArtist(
-                                        artist.serviceId,
-                                        artist.channelUrl,
-                                        artist.name,
-                                        artist.avatarUrl,
-                                        artist.subscriberCountText
-                                    )
-                                },
-                                onOpenLocalPlaylist = navigateToLocalPlaylist,
-                                onOpenSavedPlaylist = navigateToSavedPlaylist
-                            )
+                        CompositionLocalProvider(LocalHazeState provides tabHaze) {
+                            when (currentTab) {
+                                NavigationTab.BERANDA -> HomeScreen(
+                                    viewModel = viewModel,
+                                    onOpenArtist = navigateToSongArtist
+                                )
+                                NavigationTab.CARI -> SearchScreen(
+                                    viewModel = viewModel,
+                                    onOpenArtist = navigateToArtist,
+                                    onOpenPlaylist = navigateToPlaylist
+                                )
+                                NavigationTab.KOLEKSI -> CollectionScreen(
+                                    viewModel = viewModel,
+                                    section = collectionSection,
+                                    onSectionChange = { collectionSection = it },
+                                    onOpenSongArtist = navigateToSongArtist,
+                                    onOpenSubscribedArtist = { artist ->
+                                        navigateToArtist(
+                                            artist.serviceId,
+                                            artist.channelUrl,
+                                            artist.name,
+                                            artist.avatarUrl,
+                                            artist.subscriberCountText
+                                        )
+                                    },
+                                    onOpenLocalPlaylist = navigateToLocalPlaylist,
+                                    onOpenSavedPlaylist = navigateToSavedPlaylist
+                                )
+                            }
                         }
 
                         // Artist Profile overlay (preserves tab scroll & keeps floating bars visible)
                         val activeArtistDetail = uiState.selectedArtistDetail
                         if (artistRoute != null && activeArtistDetail != null) {
-                            ArtistDetailScreen(
-                                viewModel = viewModel,
-                                artistDetail = activeArtistDetail,
-                                onBackClick = navigateBackFromArtist,
-                                onOpenPlaylist = navigateToPlaylist
-                            )
+                            CompositionLocalProvider(LocalHazeState provides artistHaze) {
+                                ArtistDetailScreen(
+                                    viewModel = viewModel,
+                                    artistDetail = activeArtistDetail,
+                                    onBackClick = navigateBackFromArtist,
+                                    onOpenPlaylist = navigateToPlaylist
+                                )
+                            }
                         }
 
                         // Album / Playlist overlay (di atas profil artis, di bawah bar melayang)

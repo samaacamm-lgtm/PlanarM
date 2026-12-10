@@ -580,7 +580,8 @@ private fun PlaylistHeader(
                     size = 240.dp,
                     cornerRadius = 20.dp,
                     imageUrl = playlist.thumbnailUrl,
-                    contentDescription = "Sampul ${playlist.title}"
+                    contentDescription = "Sampul ${playlist.title}",
+                    highRes = true
                 )
             }
 

@@ -478,7 +478,8 @@ fun NowPlayingScreenContent(
                 cornerRadius = PlanarDimens.PlayerCoverRadius,
                 imageUrl = song.thumbUrl,
                 contentDescription = "Sampul ${song.title}",
-                modifier = coverModifier
+                modifier = coverModifier,
+                highRes = true
             )
 
             Spacer(modifier = Modifier.weight(0.6f))

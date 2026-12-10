@@ -11,6 +11,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,6 +32,7 @@ import com.example.planarm.ui.theme.CoverBrown
 import com.example.planarm.ui.theme.CoverPurple
 import com.example.planarm.ui.theme.PlanarBackground
 import com.example.planarm.ui.theme.PlanarMTheme
+import com.example.planarm.ui.util.ThumbnailUrls
 
 /**
  * Displays a song's NewPipe thumbnail via Coil, falling back to a diagonal-striped
@@ -40,9 +45,20 @@ fun CoverPlaceholder(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 16.dp,
     imageUrl: String? = null,
-    contentDescription: String? = null
+    contentDescription: String? = null,
+    /** Untuk sampul besar: coba URL beresolusi lebih tinggi dulu, lalu turun ke URL asli. */
+    highRes: Boolean = false
 ) {
     val shape = RoundedCornerShape(cornerRadius)
+    val candidates = remember(imageUrl, highRes) {
+        if (highRes) {
+            ThumbnailUrls.candidates(imageUrl)
+        } else {
+            listOfNotNull(imageUrl?.takeIf { it.isNotBlank() })
+        }
+    }
+    var attempt by remember(candidates) { mutableIntStateOf(0) }
+    val currentUrl = candidates.getOrNull(attempt)
     Box(
         modifier = modifier
             .size(size)
@@ -50,16 +66,20 @@ fun CoverPlaceholder(
             .background(color),
         contentAlignment = Alignment.Center
     ) {
-        if (!imageUrl.isNullOrBlank()) {
+        if (currentUrl != null) {
             SubcomposeAsyncImage(
                 model = ImageRequest.Builder(LocalContext.current)
-                    .data(imageUrl)
+                    .data(currentUrl)
                     .crossfade(true)
                     .allowHardware(false) // Allows Palette extraction when needed
                     .build(),
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
+                onError = {
+                    // URL beresolusi tinggi tidak ada -> coba kandidat berikutnya
+                    if (attempt < candidates.lastIndex) attempt += 1
+                },
                 loading = {
                     DiagonalStripePattern(baseColor = color)
                 },
