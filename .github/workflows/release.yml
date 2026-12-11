@@ -1,7 +1,10 @@
 name: Release APK
 
-# Build APK dan terbitkan sebagai pre-release setiap kali tag "v*" di-push.
-# Contoh: git tag v0.0.3 && git push origin v0.0.3
+# Build APK dan terbitkan sebagai rilis setiap kali tag "v*" di-push.
+# - Judul rilis: "PlanarM <tag> — <judul di baris pertama RELEASE_NOTES.md>" (nama kode)
+# - Isi rilis: RELEASE_NOTES.md tanpa baris pertama
+# - Tag yang memuat tanda "-" (mis. v0.6.0-beta) otomatis menjadi pre-release
+# Contoh: git tag v0.5.0 && git push origin v0.5.0
 on:
   push:
     tags:
@@ -48,10 +51,14 @@ jobs:
             echo "::error::${line}"
           done || true
 
-      - name: Siapkan APK
+      - name: Siapkan APK dan catatan rilis
+        id: meta
         run: |
           NAME="${GITHUB_REF_NAME//\//-}"   # nama branch bisa mengandung "/"
-          cp app/build/outputs/apk/debug/app-debug.apk "PlanarM-${NAME}-pre-alpha.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "PlanarM-${NAME}.apk"
+          CODENAME=$(head -n 1 RELEASE_NOTES.md | sed 's/^# *//')
+          echo "title=PlanarM ${GITHUB_REF_NAME} — ${CODENAME}" >> "$GITHUB_OUTPUT"
+          tail -n +2 RELEASE_NOTES.md > "$RUNNER_TEMP/release-body.md"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -59,16 +66,12 @@ jobs:
           name: PlanarM-apk
           path: PlanarM-*.apk
 
-      - name: Terbitkan pre-release
+      - name: Terbitkan rilis
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          name: PlanarM Pre-Alpha ${{ github.ref_name }}
-          prerelease: true
-          generate_release_notes: true
-          body: |
-            Rilis **pre-alpha** PlanarM. Masih dalam pengembangan, bisa ada bug.
-
-            APK ini adalah build debug (ditandatangani dengan debug key), jadi bisa langsung dipasang.
-            Karena debug key berbeda di tiap build, pasang ulang (uninstall dulu) kalau pembaruan ditolak.
+          name: ${{ steps.meta.outputs.title }}
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          make_latest: true
+          body_path: ${{ runner.temp }}/release-body.md
           files: PlanarM-*.apk
