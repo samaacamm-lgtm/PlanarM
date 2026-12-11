@@ -43,6 +43,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.Role
+import com.example.planarm.ui.theme.PlanarAccent
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
@@ -80,7 +84,11 @@ fun HomeScreen(
         recommendations = filteredRecommendations,
         onCategoryClick = { category -> viewModel.onCategorySelected(category) },
         onSongClick = { song -> viewModel.playSong(song, filteredRecommendations) },
-        onViewArtistClick = onOpenArtist
+        onViewArtistClick = onOpenArtist,
+        recommendationSubtitle = uiState.personalizedLabel
+            ?.takeIf { uiState.selectedCategory == "Semua" && uiState.personalizedRecommendations.isNotEmpty() },
+        isRefreshingRecommendations = uiState.isLoadingPersonalized,
+        onRefreshRecommendations = { viewModel.refreshRecommendations() }
     )
 }
 
@@ -93,7 +101,10 @@ fun HomeScreenContent(
     recommendations: List<DummySong>,
     onCategoryClick: (String) -> Unit,
     onSongClick: (DummySong) -> Unit,
-    onViewArtistClick: (DummySong) -> Unit = {}
+    onViewArtistClick: (DummySong) -> Unit = {},
+    recommendationSubtitle: String? = null,
+    isRefreshingRecommendations: Boolean = false,
+    onRefreshRecommendations: (() -> Unit)? = null
 ) {
     val listState = rememberLazyListState()
     val hazeState = LocalHazeState.current
@@ -204,15 +215,48 @@ fun HomeScreenContent(
         }
 
         item {
-            Text(
-                text = "Rekomendasi untukmu",
-                color = PlanarTextPrimary,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.ExtraBold,
+            Row(
                 modifier = Modifier
+                    .fillMaxWidth()
                     .padding(horizontal = PlanarDimens.ScreenPadding)
-                    .padding(bottom = 10.dp)
-            )
+                    .padding(bottom = if (recommendationSubtitle != null) 2.dp else 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Rekomendasi untukmu",
+                    color = PlanarTextPrimary,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.weight(1f)
+                )
+                if (onRefreshRecommendations != null) {
+                    Text(
+                        text = if (isRefreshingRecommendations) "Memuat…" else "Segarkan",
+                        color = if (isRefreshingRecommendations) PlanarTextSecondary else PlanarAccent,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(
+                                enabled = !isRefreshingRecommendations,
+                                role = Role.Button,
+                                onClick = onRefreshRecommendations
+                            )
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                    )
+                }
+            }
+            if (recommendationSubtitle != null) {
+                Text(
+                    text = recommendationSubtitle,
+                    color = PlanarTextSecondary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .padding(horizontal = PlanarDimens.ScreenPadding)
+                        .padding(bottom = 10.dp)
+                )
+            }
         }
 
         items(recommendations, key = { it.id }) { song ->

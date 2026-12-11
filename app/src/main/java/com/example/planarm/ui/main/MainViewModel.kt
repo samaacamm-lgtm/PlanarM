@@ -1,8 +1,11 @@
 package com.example.planarm.ui.main
 
+import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.planarm.data.local.entity.LikedSongEntity
+import com.example.planarm.data.local.entity.PlayHistoryEntity
 import com.example.planarm.data.local.entity.SubscribedArtistEntity
 import com.example.planarm.data.download.DownloadManager
 import com.example.planarm.data.model.ArtistDetail
@@ -11,6 +14,9 @@ import com.example.planarm.data.model.SearchResultItem
 import com.example.planarm.data.model.isAlbumPlaylistUrl
 import com.example.planarm.data.repository.LibraryRepository
 import com.example.planarm.data.repository.MusicRepository
+import com.example.planarm.data.repository.RelatedSongsRepository
+import com.example.planarm.recommendation.RecommendationEngine
+import com.example.planarm.recommendation.TasteProfile
 import com.example.planarm.player.MusicPlayerManager
 import com.example.planarm.player.PlaybackState
 import com.example.planarm.ui.data.DummyData
@@ -22,13 +28,16 @@ import com.example.planarm.ui.theme.CoverGreen
 import com.example.planarm.ui.theme.CoverPurple
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -45,7 +54,8 @@ class MainViewModel @Inject constructor(
     private val repository: MusicRepository,
     private val playerManager: MusicPlayerManager,
     libraryRepository: LibraryRepository,
-    downloadManager: DownloadManager
+    downloadManager: DownloadManager,
+    relatedSongsRepository: RelatedSongsRepository
 ) : ViewModel() {
 
     /** Daftar putar buatan pengguna, album tersimpan, unduhan, dan lagu yang baru ditambahkan. */
@@ -63,6 +73,9 @@ class MainViewModel @Inject constructor(
     private var artistLoadJob: Job? = null
     private var playlistLoadJob: Job? = null
     private var localPlaylistJob: Job? = null
+    private var recommendationJob: Job? = null
+    private var tasteProfile: TasteProfile? = null
+    private val recommendationEngine = RecommendationEngine(relatedSongsRepository, repository)
     private val playlistPageMutex = Mutex()
     private val likedSongFlows = mutableMapOf<String, StateFlow<Boolean>>()
     private val subscribedArtistFlows = mutableMapOf<String, StateFlow<Boolean>>()
@@ -117,6 +130,17 @@ class MainViewModel @Inject constructor(
 
     init {
         loadCategoryRecommendations("Semua")
+
+        // Rekomendasi mengikuti selera: dihitung ulang setiap lagu disukai / artis dilanggan berubah.
+        viewModelScope.launch {
+            combine(
+                repository.getLikedSongs().map { list -> list.map { it.id } },
+                repository.getSubscribedArtists().map { list -> list.map { it.name } }
+            ) { likedIds, artistNames -> likedIds to artistNames }
+                .distinctUntilChanged()
+                .debounce(1500)
+                .collect { refreshRecommendations() }
+        }
         viewModelScope.launch {
             _uiState
                 .map { it.searchQuery.trim() }
@@ -150,9 +174,15 @@ class MainViewModel @Inject constructor(
     }
 
     fun getFilteredRecommendations(category: String): List<DummySong> {
-        val fetched = _uiState.value.categoryRecommendations[category]
+        val state = _uiState.value
+        if (category == "Semua" && state.personalizedRecommendations.isNotEmpty()) {
+            return state.personalizedRecommendations
+        }
+        val fetched = state.categoryRecommendations[category]
         if (!fetched.isNullOrEmpty()) {
-            return fetched
+            // Urutkan sesuai selera (stabil: yang cocok bahasanya naik ke atas)
+            val profile = tasteProfile
+            return if (profile != null) fetched.sortedByDescending { profile.score(it) } else fetched
         }
         val allRecommendations = listOf(
             DummySong("4", "Judul Lagu 1", "Nama Artis", "3:42", CoverPurple),
@@ -177,7 +207,7 @@ class MainViewModel @Inject constructor(
         if (_uiState.value.categoryRecommendations.containsKey(category)) return
         viewModelScope.launch {
             _uiState.update { it.copy(isLoadingCategory = true) }
-            repository.getCategoryRecommendations(category)
+            repository.getCategoryRecommendations(category, tasteProfile?.languageHint)
                 .onSuccess { songs ->
                     _uiState.update { state ->
                         val updated = state.categoryRecommendations.toMutableMap()
@@ -192,6 +222,59 @@ class MainViewModel @Inject constructor(
                     _uiState.update { state -> state.copy(isLoadingCategory = false) }
                 }
         }
+    }
+
+    /**
+     * Menghitung ulang rekomendasi dari lagu yang disukai, riwayat putar, dan artis yang
+     * dilanggan. Dipanggil otomatis saat selera berubah, dan manual lewat tombol "Segarkan".
+     */
+    fun refreshRecommendations() {
+        recommendationJob?.cancel()
+        recommendationJob = viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingPersonalized = true) }
+
+            val liked = repository.getLikedSongs().first().map { it.toDummySong(CoverGreen) }
+            val history = repository.getPlayHistory().first().map { it.toDummySong(CoverBlue) }
+            val subscribed = repository.getSubscribedArtists().first().map { it.name }
+
+            val result = try {
+                recommendationEngine.recommend(liked, history, subscribed)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+
+            val previousHint = tasteProfile?.languageHint
+            tasteProfile = result?.profile
+            val hintChanged = previousHint != result?.profile?.languageHint
+
+            _uiState.update { state ->
+                state.copy(
+                    personalizedRecommendations = result?.songs.orEmpty(),
+                    personalizedLabel = result?.let { recommendationLabel(it.profile, liked.isNotEmpty()) },
+                    isLoadingPersonalized = false,
+                    // Bahasa selera berubah -> kategori lain harus dicari ulang dengan bahasa baru
+                    categoryRecommendations = if (hintChanged) {
+                        state.categoryRecommendations.filterKeys { it == "Semua" }
+                    } else {
+                        state.categoryRecommendations
+                    }
+                )
+            }
+            val selected = _uiState.value.selectedCategory
+            if (hintChanged && selected != "Semua") loadCategoryRecommendations(selected)
+        }
+    }
+
+    private fun recommendationLabel(profile: TasteProfile, fromLikes: Boolean): String {
+        val base = if (fromLikes) {
+            "Disesuaikan dengan lagu yang kamu sukai"
+        } else {
+            "Berdasarkan lagu yang sering kamu putar"
+        }
+        val language = profile.dominantScript?.label
+        return if (language != null) "$base · lagu $language" else base
     }
 
     fun onSearchQueryChange(query: String) {
@@ -707,12 +790,41 @@ class MainViewModel @Inject constructor(
             repository: MusicRepository,
             playerManager: MusicPlayerManager,
             libraryRepository: LibraryRepository,
-            downloadManager: DownloadManager
+            downloadManager: DownloadManager,
+            relatedSongsRepository: RelatedSongsRepository
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return MainViewModel(repository, playerManager, libraryRepository, downloadManager) as T
+                return MainViewModel(
+                    repository,
+                    playerManager,
+                    libraryRepository,
+                    downloadManager,
+                    relatedSongsRepository
+                ) as T
             }
         }
     }
 }
+
+private fun LikedSongEntity.toDummySong(color: Color) = DummySong(
+    id = id,
+    title = title,
+    artist = artist,
+    duration = duration,
+    coverColor = color,
+    thumbUrl = thumbUrl.ifBlank { null },
+    uploaderUrl = uploaderUrl,
+    serviceId = serviceId
+)
+
+private fun PlayHistoryEntity.toDummySong(color: Color) = DummySong(
+    id = id,
+    title = title,
+    artist = artist,
+    duration = duration,
+    coverColor = color,
+    thumbUrl = thumbUrl.ifBlank { null },
+    uploaderUrl = uploaderUrl,
+    serviceId = serviceId
+)

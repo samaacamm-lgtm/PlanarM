@@ -15,7 +15,10 @@ import org.schabi.newpipe.extractor.Page
 interface MusicRepository {
     suspend fun searchMusic(query: String): Result<List<DummySong>>
     suspend fun searchContent(query: String): Result<List<SearchResultItem>>
-    suspend fun getCategoryRecommendations(category: String): Result<List<DummySong>>
+    suspend fun getCategoryRecommendations(
+        category: String,
+        languageHint: String? = null
+    ): Result<List<DummySong>>
     suspend fun getArtistSongs(artistName: String): Result<List<DummySong>>
     suspend fun getArtistChannelData(artistName: String): Result<ArtistChannelData>
     suspend fun getArtistChannelByUrl(serviceId: Int, channelUrl: String): Result<ArtistChannelData>

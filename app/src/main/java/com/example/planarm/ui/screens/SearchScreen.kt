@@ -94,8 +94,6 @@ fun SearchScreen(
     val uiState by viewModel.uiState.collectAsState()
     val recentSearches by viewModel.recentSearches.collectAsState()
 
-    val resultSongs = uiState.searchResults.filterIsInstance<SearchResultItem.Song>().map { it.song }
-
     SearchScreenContent(
         searchQuery = uiState.searchQuery,
         isSearching = uiState.isSearching,
@@ -107,7 +105,9 @@ fun SearchScreen(
         onGenreClick = { genre -> viewModel.onSearchQueryChange(genre.name) },
         onRecentSearchClick = { query -> viewModel.onSearchQueryChange(query) },
         onRemoveRecentSearch = { query -> viewModel.removeRecentSearch(query) },
-        onSongClick = { song -> viewModel.playSong(song, resultSongs) },
+        // Satu lagu saja di antrean: setelah selesai, lanjut ke lagu acak yang berhubungan
+        // dengan lagu itu (bukan lagu yang sama dan bukan hasil pencarian berikutnya).
+        onSongClick = { song -> viewModel.playSong(song, listOf(song)) },
         onSongArtistClick = { song ->
             val url = song.uploaderUrl
             if (!url.isNullOrBlank()) {

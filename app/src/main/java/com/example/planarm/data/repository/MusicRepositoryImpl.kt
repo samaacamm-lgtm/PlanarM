@@ -130,13 +130,18 @@ class MusicRepositoryImpl(
         }
     }
 
-    override suspend fun getCategoryRecommendations(category: String): Result<List<DummySong>> {
-        val searchQuery = when (category) {
+    override suspend fun getCategoryRecommendations(
+        category: String,
+        languageHint: String?
+    ): Result<List<DummySong>> {
+        val baseQuery = when (category) {
             "Santai" -> "Lagu Santai Lo-Fi Lounge"
             "Fokus" -> "Lagu Fokus Belajar Instrument Beats"
             "Olahraga" -> "Lagu Olahraga Workout Energetic Hits"
             else -> "Hits Musik Indonesia"
         }
+        // Selera pengguna satu bahasa (mis. Jepang) -> cari kategori itu dalam bahasa tersebut.
+        val searchQuery = if (languageHint.isNullOrBlank()) baseQuery else "$languageHint $baseQuery"
         return searchMusic(searchQuery)
     }
 

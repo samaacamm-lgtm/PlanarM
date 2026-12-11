@@ -15,5 +15,10 @@ data class MainUiState(
     val isLoadingCategory: Boolean = false,
     val selectedArtistDetail: ArtistDetail? = null,
     val isArtistScreenOpen: Boolean = false,
-    val selectedPlaylistDetail: PlaylistDetail? = null
+    val selectedPlaylistDetail: PlaylistDetail? = null,
+    /** Rekomendasi yang disesuaikan dengan lagu yang disukai (kosong kalau belum ada selera). */
+    val personalizedRecommendations: List<DummySong> = emptyList(),
+    /** Penjelasan singkat dasar rekomendasi, mis. "Disesuaikan dengan lagu Jepang yang kamu sukai". */
+    val personalizedLabel: String? = null,
+    val isLoadingPersonalized: Boolean = false
 )

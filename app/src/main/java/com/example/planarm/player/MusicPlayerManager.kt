@@ -10,6 +10,7 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.example.planarm.recommendation.AutoplayPicker
 import com.example.planarm.service.MusicService
 import com.example.planarm.ui.data.DummySong
 import kotlinx.coroutines.CancellationException
@@ -30,17 +31,28 @@ data class PlaybackState(
     val currentPositionMs: Long = 0L,
     val durationMs: Long = 0L,
     val queue: List<DummySong> = emptyList(),
-    val error: String? = null
+    val error: String? = null,
+    /** Antrean otomatis: setelah lagu terakhir, lanjut ke lagu acak yang berhubungan. */
+    val autoplay: Boolean = false
 )
 
 class MusicPlayerManager(
     private val context: Context,
     private val player: ExoPlayer,
-    private val audioStreamResolver: AudioStreamResolver
+    private val audioStreamResolver: AudioStreamResolver,
+    private val relatedSongsProvider: RelatedSongsProvider = RelatedSongsProvider { emptyList() }
 ) {
     private val scope = CoroutineScope(Dispatchers.Main + Job())
     private var progressJob: Job? = null
     private var playJob: Job? = null
+    private var prefetchJob: Job? = null
+    private var autoplayJob: Job? = null
+
+    /** True: lagu berikutnya diambil dari lagu terkait, bukan mengulang antrean. */
+    private var autoplayMode = false
+
+    /** Lagu yang baru diputar, supaya autoplay tidak mengulangnya. */
+    private val recentlyPlayedIds = ArrayDeque<String>()
 
     private var mediaController: MediaController? = null
     private val activePlayer: Player
@@ -92,16 +104,35 @@ class MusicPlayerManager(
         })
     }
 
-    fun playSong(song: DummySong, newQueue: List<DummySong> = emptyList()) {
+    /**
+     * @param autoplay true = setelah antrean habis lanjut ke lagu terkait. null = otomatis:
+     * antrean berisi satu lagu (mis. dari hasil pencarian) berarti autoplay, antrean berisi
+     * beberapa lagu berarti ulangi antrean, antrean kosong berarti pertahankan mode sekarang.
+     */
+    fun playSong(
+        song: DummySong,
+        newQueue: List<DummySong> = emptyList(),
+        autoplay: Boolean? = null
+    ) {
         playJob?.cancel()
+        prefetchJob?.cancel()
+        autoplayJob?.cancel()
         playJob = scope.launch {
             val queueToUse = if (newQueue.isNotEmpty()) newQueue else _playbackState.value.queue.ifEmpty { listOf(song) }
+            autoplayMode = when {
+                autoplay != null -> autoplay
+                newQueue.size == 1 -> true
+                newQueue.size > 1 -> false
+                else -> autoplayMode
+            }
+            rememberPlayed(song.id)
             _playbackState.update { 
                 it.copy(
                     currentSong = song,
                     queue = queueToUse,
                     isLoading = true,
-                    error = null
+                    error = null,
+                    autoplay = autoplayMode
                 ) 
             }
 
@@ -124,6 +155,7 @@ class MusicPlayerManager(
                 activePlayer.setMediaItem(mediaItem)
                 activePlayer.prepare()
                 activePlayer.play()
+                if (autoplayMode) prefetchRelated(song)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -154,10 +186,14 @@ class MusicPlayerManager(
         val currentSong = _playbackState.value.currentSong
         if (currentQueue.isNotEmpty() && currentSong != null) {
             val currentIndex = currentQueue.indexOfFirst { it.id == currentSong.id }
-            if (currentIndex in 0 until currentQueue.lastIndex) {
-                playSong(currentQueue[currentIndex + 1], currentQueue)
-            } else if (currentQueue.isNotEmpty()) {
-                playSong(currentQueue.first(), currentQueue)
+            when {
+                currentIndex in 0 until currentQueue.lastIndex ->
+                    playSong(currentQueue[currentIndex + 1], currentQueue, autoplay = autoplayMode)
+
+                // Antrean habis: autoplay mengambil lagu acak yang berhubungan dengan lagu tadi.
+                autoplayMode -> playRelatedNext(currentSong, currentQueue)
+
+                else -> playSong(currentQueue.first(), currentQueue, autoplay = false)
             }
         }
     }
@@ -168,11 +204,72 @@ class MusicPlayerManager(
         if (currentQueue.isNotEmpty() && currentSong != null) {
             val currentIndex = currentQueue.indexOfFirst { it.id == currentSong.id }
             if (currentIndex > 0) {
-                playSong(currentQueue[currentIndex - 1], currentQueue)
+                playSong(currentQueue[currentIndex - 1], currentQueue, autoplay = autoplayMode)
             } else if (currentQueue.isNotEmpty()) {
-                playSong(currentQueue.last(), currentQueue)
+                playSong(currentQueue.last(), currentQueue, autoplay = autoplayMode)
             }
         }
+    }
+
+    /** Antrean habis dalam mode autoplay: ambil lagu terkait, tambahkan, lalu putar. */
+    private fun playRelatedNext(current: DummySong, queue: List<DummySong>) {
+        autoplayJob?.cancel()
+        autoplayJob = scope.launch {
+            _playbackState.update { it.copy(isLoading = true) }
+            val picks = pickRelated(current, queue)
+            if (picks.isEmpty()) {
+                // Tidak ada kandidat (offline / gagal): ulangi antrean dan coba lagi nanti.
+                playSong(queue.first(), queue, autoplay = true)
+            } else {
+                playSong(picks.first(), queue + picks, autoplay = true)
+            }
+        }
+    }
+
+    /** Isi antrean di belakang layar supaya "Antrean" sudah berisi lagu berikutnya. */
+    private fun prefetchRelated(song: DummySong) {
+        prefetchJob?.cancel()
+        prefetchJob = scope.launch {
+            val state = _playbackState.value
+            val index = state.queue.indexOfFirst { it.id == song.id }
+            val upcoming = if (index >= 0) state.queue.size - index - 1 else 0
+            if (upcoming >= MIN_UPCOMING_SONGS) return@launch
+
+            val picks = pickRelated(song, state.queue)
+            if (picks.isEmpty()) return@launch
+            _playbackState.update { st ->
+                if (st.currentSong?.id != song.id) {
+                    st
+                } else {
+                    val known = st.queue.map { it.id }.toSet()
+                    st.copy(queue = st.queue + picks.filter { it.id !in known })
+                }
+            }
+        }
+    }
+
+    private suspend fun pickRelated(current: DummySong, queue: List<DummySong>): List<DummySong> {
+        val candidates = try {
+            relatedSongsProvider.relatedTo(current)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyList()
+        }
+        val exclude = queue.map { it.id }.toSet() + recentlyPlayedIds
+        return AutoplayPicker.pick(current, candidates, exclude, count = AUTOPLAY_BATCH)
+    }
+
+    private fun rememberPlayed(id: String) {
+        recentlyPlayedIds.remove(id)
+        recentlyPlayedIds.addLast(id)
+        while (recentlyPlayedIds.size > RECENT_MEMORY) recentlyPlayedIds.removeFirst()
+    }
+
+    private companion object {
+        const val MIN_UPCOMING_SONGS = 3
+        const val AUTOPLAY_BATCH = 10
+        const val RECENT_MEMORY = 40
     }
 
     private fun startProgressTracker() {

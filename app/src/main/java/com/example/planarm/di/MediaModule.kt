@@ -5,6 +5,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.exoplayer.ExoPlayer
 import com.example.planarm.player.AudioStreamResolver
+import com.example.planarm.data.repository.RelatedSongsRepository
 import com.example.planarm.player.MusicPlayerManager
 import dagger.Module
 import dagger.Provides
@@ -43,8 +44,9 @@ object MediaModule {
     fun provideMusicPlayerManager(
         @ApplicationContext context: Context,
         player: ExoPlayer,
-        audioStreamResolver: AudioStreamResolver
+        audioStreamResolver: AudioStreamResolver,
+        relatedSongsRepository: RelatedSongsRepository
     ): MusicPlayerManager {
-        return MusicPlayerManager(context, player, audioStreamResolver)
+        return MusicPlayerManager(context, player, audioStreamResolver, relatedSongsRepository)
     }
 }

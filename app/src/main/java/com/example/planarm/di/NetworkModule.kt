@@ -8,6 +8,7 @@ import com.example.planarm.data.local.dao.MusicDao
 import com.example.planarm.data.remote.DownloaderImpl
 import com.example.planarm.data.repository.LibraryRepository
 import com.example.planarm.data.repository.MusicRepository
+import com.example.planarm.data.repository.RelatedSongsRepository
 import com.example.planarm.data.repository.MusicRepositoryImpl
 import com.example.planarm.player.AudioStreamResolver
 import com.example.planarm.player.AudioStreamResolverImpl
@@ -47,6 +48,12 @@ object NetworkModule {
         musicDao: MusicDao
     ): MusicRepository {
         return MusicRepositoryImpl(musicDao)
+    }
+
+    @Provides
+    @Singleton
+    fun provideRelatedSongsRepository(): RelatedSongsRepository {
+        return RelatedSongsRepository()
     }
 
     @Provides

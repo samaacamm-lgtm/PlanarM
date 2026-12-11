@@ -1,5 +1,6 @@
 package com.example.planarm.ui.data
 
+import com.example.planarm.recommendation.TrackLike
 import androidx.compose.ui.graphics.Color
 import com.example.planarm.ui.theme.CoverAmber
 import com.example.planarm.ui.theme.CoverBlue
@@ -14,16 +15,16 @@ import com.example.planarm.ui.theme.GenrePop
 import com.example.planarm.ui.theme.GenreSantai
 
 data class DummySong(
-    val id: String,
-    val title: String,
-    val artist: String,
+    override val id: String,
+    override val title: String,
+    override val artist: String,
     val duration: String,
     val coverColor: Color,
     val thumbUrl: String? = null,
     val streamUrl: String? = null,
     val uploaderUrl: String? = null,
     val serviceId: Int = 0
-)
+) : TrackLike
 
 data class GenreTile(
     val id: String,
