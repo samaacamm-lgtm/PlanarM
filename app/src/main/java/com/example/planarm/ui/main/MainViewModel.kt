@@ -756,10 +756,8 @@ class MainViewModel @Inject constructor(
     }
 
     fun playSong(song: DummySong, queue: List<DummySong> = emptyList()) {
-        viewModelScope.launch {
-            repository.addPlayHistory(song)
-            playerManager.playSong(song, queue)
-        }
+        // Riwayat putar dicatat oleh pemutar sendiri (juga saat lagu berganti otomatis di latar).
+        playerManager.playSong(song, queue)
     }
 
     fun togglePlayPause() = playerManager.togglePlayPause()

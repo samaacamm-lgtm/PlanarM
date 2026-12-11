@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaController
@@ -24,6 +25,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/** Skema URI sebuah lagu di playlist ExoPlayer: planarm://song/<id> (diresolusi saat dimuat). */
+const val SONG_URI_SCHEME = "planarm"
+
 data class PlaybackState(
     val currentSong: DummySong? = null,
     val isPlaying: Boolean = false,
@@ -36,15 +40,19 @@ data class PlaybackState(
     val autoplay: Boolean = false
 )
 
+/**
+ * Seluruh antrean dimasukkan sebagai playlist asli ke ExoPlayer. Karena itu notifikasi media
+ * Android tahu ada lagu berikutnya (tombol Next aktif), ExoPlayer berpindah lagu sendiri tanpa
+ * jeda (juga saat aplikasi di latar), dan judul/sampul notifikasi ikut berganti.
+ */
 class MusicPlayerManager(
     private val context: Context,
     private val player: ExoPlayer,
-    private val audioStreamResolver: AudioStreamResolver,
-    private val relatedSongsProvider: RelatedSongsProvider = RelatedSongsProvider { emptyList() }
+    private val relatedSongsProvider: RelatedSongsProvider = RelatedSongsProvider { emptyList() },
+    private val historyRecorder: suspend (DummySong) -> Unit = {}
 ) {
     private val scope = CoroutineScope(Dispatchers.Main + Job())
     private var progressJob: Job? = null
-    private var playJob: Job? = null
     private var prefetchJob: Job? = null
     private var autoplayJob: Job? = null
 
@@ -54,9 +62,14 @@ class MusicPlayerManager(
     /** Lagu yang baru diputar, supaya autoplay tidak mengulangnya. */
     private val recentlyPlayedIds = ArrayDeque<String>()
 
+    private var consecutiveErrors = 0
+
+    // Controller hanya menjaga MusicService tetap terhubung (supaya notifikasi media tampil).
+    // Semua perintah dikirim langsung ke ExoPlayer yang sama agar urutannya pasti dan state
+    // (mis. hasNextMediaItem setelah addMediaItems) langsung benar, tanpa menunggu IPC.
     private var mediaController: MediaController? = null
     private val activePlayer: Player
-        get() = mediaController ?: player
+        get() = player
 
     private val _playbackState = MutableStateFlow(PlaybackState())
     val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
@@ -78,27 +91,55 @@ class MusicPlayerManager(
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _playbackState.update { it.copy(isPlaying = isPlaying) }
-                if (isPlaying) startProgressTracker() else stopProgressTracker()
+                if (isPlaying) {
+                    consecutiveErrors = 0
+                    startProgressTracker()
+                } else {
+                    stopProgressTracker()
+                }
             }
 
             override fun onPlaybackStateChanged(state: Int) {
                 when (state) {
                     Player.STATE_BUFFERING -> _playbackState.update { it.copy(isLoading = true) }
-                    Player.STATE_READY -> _playbackState.update { 
-                        it.copy(isLoading = false, durationMs = player.duration.coerceAtLeast(0L)) 
+                    Player.STATE_READY -> _playbackState.update {
+                        it.copy(isLoading = false, durationMs = player.duration.coerceAtLeast(0L))
                     }
                     Player.STATE_ENDED -> {
                         _playbackState.update { it.copy(isPlaying = false, isLoading = false, currentPositionMs = 0L) }
                         stopProgressTracker()
-                        skipNext()
+                        onPlaylistEnded()
                     }
                     Player.STATE_IDLE -> _playbackState.update { it.copy(isLoading = false) }
                 }
             }
 
-            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                _playbackState.update { 
-                    it.copy(isLoading = false, isPlaying = false, error = error.localizedMessage) 
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                // Penggantian playlist oleh playSong() dicatat di playSong() sendiri.
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) return
+                val id = mediaItem?.mediaId ?: return
+                val song = _playbackState.value.queue.firstOrNull { it.id == id } ?: return
+                _playbackState.update {
+                    it.copy(
+                        currentSong = song,
+                        currentPositionMs = 0L,
+                        durationMs = player.duration.coerceAtLeast(0L),
+                        error = null
+                    )
+                }
+                onSongStarted(song)
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                _playbackState.update {
+                    it.copy(isLoading = false, isPlaying = false, error = error.localizedMessage)
+                }
+                // Lagu ini gagal dimuat -> lompat ke lagu berikutnya (maksimal 3x berturut-turut).
+                if (player.hasNextMediaItem() && consecutiveErrors < MAX_CONSECUTIVE_ERRORS) {
+                    consecutiveErrors++
+                    player.seekToNextMediaItem()
+                    player.prepare()
+                    player.play()
                 }
             }
         })
@@ -114,54 +155,53 @@ class MusicPlayerManager(
         newQueue: List<DummySong> = emptyList(),
         autoplay: Boolean? = null
     ) {
-        playJob?.cancel()
         prefetchJob?.cancel()
         autoplayJob?.cancel()
-        playJob = scope.launch {
-            val queueToUse = if (newQueue.isNotEmpty()) newQueue else _playbackState.value.queue.ifEmpty { listOf(song) }
-            autoplayMode = when {
-                autoplay != null -> autoplay
-                newQueue.size == 1 -> true
-                newQueue.size > 1 -> false
-                else -> autoplayMode
-            }
-            rememberPlayed(song.id)
-            _playbackState.update { 
-                it.copy(
-                    currentSong = song,
-                    queue = queueToUse,
-                    isLoading = true,
-                    error = null,
-                    autoplay = autoplayMode
-                ) 
-            }
 
-            try {
-                val streamUrl = song.streamUrl?.takeIf { it.isNotBlank() }
-                    ?: audioStreamResolver.getAudioUrl(song.id)
-                val metadataBuilder = MediaMetadata.Builder()
-                    .setTitle(song.title)
-                    .setArtist(song.artist)
-                song.thumbUrl?.takeIf { it.isNotBlank() }?.let { thumb ->
-                    metadataBuilder.setArtworkUri(Uri.parse(thumb))
-                }
-
-                val mediaItem = MediaItem.Builder()
-                    .setUri(streamUrl)
-                    .setMediaId(song.id)
-                    .setMediaMetadata(metadataBuilder.build())
-                    .build()
-
-                activePlayer.setMediaItem(mediaItem)
-                activePlayer.prepare()
-                activePlayer.play()
-                if (autoplayMode) prefetchRelated(song)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _playbackState.update { it.copy(isLoading = false, error = "Gagal memutar audio: ${e.localizedMessage}") }
-            }
+        val current = _playbackState.value
+        autoplayMode = when {
+            autoplay != null -> autoplay
+            newQueue.size == 1 -> true
+            newQueue.size > 1 -> false
+            else -> autoplayMode
         }
+
+        var queue = when {
+            newQueue.isNotEmpty() -> newQueue
+            current.queue.any { it.id == song.id } -> current.queue
+            else -> listOf(song)
+        }
+        if (queue.none { it.id == song.id }) queue = listOf(song) + queue
+        val index = queue.indexOfFirst { it.id == song.id }
+
+        val target = activePlayer
+        val sameQueue = current.queue.map { it.id } == queue.map { it.id } &&
+            target.mediaItemCount == queue.size
+
+        // Mode ulangi-semua membuat tombol Next/Previous selalu aktif; autoplay berhenti di akhir
+        // antrean lalu mengambil lagu terkait.
+        target.repeatMode = if (autoplayMode) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ALL
+
+        _playbackState.update {
+            it.copy(
+                currentSong = song,
+                queue = queue,
+                isLoading = true,
+                error = null,
+                currentPositionMs = 0L,
+                autoplay = autoplayMode
+            )
+        }
+
+        if (sameQueue) {
+            // Lagu sudah ada di playlist: cukup pindah ke sana (pencatatan ada di onMediaItemTransition).
+            target.seekToDefaultPosition(index)
+        } else {
+            target.setMediaItems(queue.map { toMediaItem(it) }, index, 0L)
+            onSongStarted(song)
+        }
+        target.prepare()
+        target.play()
     }
 
     fun togglePlayPause() {
@@ -182,51 +222,63 @@ class MusicPlayerManager(
     }
 
     fun skipNext() {
-        val currentQueue = _playbackState.value.queue
-        val currentSong = _playbackState.value.currentSong
-        if (currentQueue.isNotEmpty() && currentSong != null) {
-            val currentIndex = currentQueue.indexOfFirst { it.id == currentSong.id }
-            when {
-                currentIndex in 0 until currentQueue.lastIndex ->
-                    playSong(currentQueue[currentIndex + 1], currentQueue, autoplay = autoplayMode)
+        val target = activePlayer
+        val state = _playbackState.value
+        val currentSong = state.currentSong ?: return
+        when {
+            target.hasNextMediaItem() -> {
+                target.seekToNextMediaItem()
+                target.play()
+            }
 
-                // Antrean habis: autoplay mengambil lagu acak yang berhubungan dengan lagu tadi.
-                autoplayMode -> playRelatedNext(currentSong, currentQueue)
+            // Antrean habis: autoplay mengambil lagu acak yang berhubungan dengan lagu tadi.
+            autoplayMode -> playRelatedNext(currentSong)
 
-                else -> playSong(currentQueue.first(), currentQueue, autoplay = false)
+            else -> {
+                target.seekToDefaultPosition(0)
+                target.play()
             }
         }
     }
 
     fun skipPrevious() {
-        val currentQueue = _playbackState.value.queue
-        val currentSong = _playbackState.value.currentSong
-        if (currentQueue.isNotEmpty() && currentSong != null) {
-            val currentIndex = currentQueue.indexOfFirst { it.id == currentSong.id }
-            if (currentIndex > 0) {
-                playSong(currentQueue[currentIndex - 1], currentQueue, autoplay = autoplayMode)
-            } else if (currentQueue.isNotEmpty()) {
-                playSong(currentQueue.last(), currentQueue, autoplay = autoplayMode)
-            }
+        val target = activePlayer
+        if (_playbackState.value.currentSong == null) return
+        // Lebih dari 3 detik berjalan -> ulang dari awal, selain itu lagu sebelumnya
+        target.seekToPrevious()
+        target.play()
+    }
+
+    /** Playlist habis (hanya terjadi di mode autoplay): ambil lagu terkait lalu lanjutkan. */
+    private fun onPlaylistEnded() {
+        val song = _playbackState.value.currentSong ?: return
+        if (autoplayMode) {
+            playRelatedNext(song)
+        } else if (activePlayer.mediaItemCount > 0) {
+            activePlayer.seekToDefaultPosition(0)
+            activePlayer.play()
         }
     }
 
-    /** Antrean habis dalam mode autoplay: ambil lagu terkait, tambahkan, lalu putar. */
-    private fun playRelatedNext(current: DummySong, queue: List<DummySong>) {
+    private fun playRelatedNext(current: DummySong) {
         autoplayJob?.cancel()
         autoplayJob = scope.launch {
             _playbackState.update { it.copy(isLoading = true) }
-            val picks = pickRelated(current, queue)
-            if (picks.isEmpty()) {
-                // Tidak ada kandidat (offline / gagal): ulangi antrean dan coba lagi nanti.
-                playSong(queue.first(), queue, autoplay = true)
+            val picks = pickRelated(current, _playbackState.value.queue)
+            val appended = appendToPlaylist(picks)
+            val target = activePlayer
+            if (appended && target.hasNextMediaItem()) {
+                target.seekToNextMediaItem()
             } else {
-                playSong(picks.first(), queue + picks, autoplay = true)
+                // Tidak ada kandidat (offline / gagal): ulangi antrean dan coba lagi nanti.
+                target.seekToDefaultPosition(0)
             }
+            target.prepare()
+            target.play()
         }
     }
 
-    /** Isi antrean di belakang layar supaya "Antrean" sudah berisi lagu berikutnya. */
+    /** Isi antrean di belakang layar supaya "Antrean" dan tombol Next sudah punya lagu berikutnya. */
     private fun prefetchRelated(song: DummySong) {
         prefetchJob?.cancel()
         prefetchJob = scope.launch {
@@ -236,16 +288,19 @@ class MusicPlayerManager(
             if (upcoming >= MIN_UPCOMING_SONGS) return@launch
 
             val picks = pickRelated(song, state.queue)
-            if (picks.isEmpty()) return@launch
-            _playbackState.update { st ->
-                if (st.currentSong?.id != song.id) {
-                    st
-                } else {
-                    val known = st.queue.map { it.id }.toSet()
-                    st.copy(queue = st.queue + picks.filter { it.id !in known })
-                }
-            }
+            if (_playbackState.value.currentSong?.id != song.id) return@launch
+            appendToPlaylist(picks)
         }
+    }
+
+    /** Menambahkan lagu ke akhir playlist ExoPlayer sekaligus ke antrean di UI. */
+    private fun appendToPlaylist(songs: List<DummySong>): Boolean {
+        val known = _playbackState.value.queue.map { it.id }.toSet()
+        val fresh = songs.filter { it.id !in known }.distinctBy { it.id }
+        if (fresh.isEmpty()) return false
+        activePlayer.addMediaItems(fresh.map { toMediaItem(it) })
+        _playbackState.update { it.copy(queue = it.queue + fresh) }
+        return true
     }
 
     private suspend fun pickRelated(current: DummySong, queue: List<DummySong>): List<DummySong> {
@@ -260,27 +315,55 @@ class MusicPlayerManager(
         return AutoplayPicker.pick(current, candidates, exclude, count = AUTOPLAY_BATCH)
     }
 
+    /** Sebuah lagu mulai diputar: catat riwayat dan siapkan lagu-lagu berikutnya. */
+    private fun onSongStarted(song: DummySong) {
+        rememberPlayed(song.id)
+        scope.launch {
+            try {
+                historyRecorder(song)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Riwayat gagal disimpan: tidak boleh mengganggu pemutaran
+            }
+        }
+        if (autoplayMode) prefetchRelated(song)
+    }
+
+    private fun toMediaItem(song: DummySong): MediaItem {
+        val metadata = MediaMetadata.Builder()
+            .setTitle(song.title)
+            .setArtist(song.artist)
+            .apply {
+                song.thumbUrl?.takeIf { it.isNotBlank() }?.let { setArtworkUri(Uri.parse(it)) }
+            }
+            .build()
+
+        val uri = song.streamUrl?.takeIf { it.isNotBlank() }
+            ?: "$SONG_URI_SCHEME://song/${Uri.encode(song.id)}"
+
+        return MediaItem.Builder()
+            .setUri(uri)
+            .setMediaId(song.id)
+            .setMediaMetadata(metadata)
+            .build()
+    }
+
     private fun rememberPlayed(id: String) {
         recentlyPlayedIds.remove(id)
         recentlyPlayedIds.addLast(id)
         while (recentlyPlayedIds.size > RECENT_MEMORY) recentlyPlayedIds.removeFirst()
     }
 
-    private companion object {
-        const val MIN_UPCOMING_SONGS = 3
-        const val AUTOPLAY_BATCH = 10
-        const val RECENT_MEMORY = 40
-    }
-
     private fun startProgressTracker() {
         stopProgressTracker()
         progressJob = scope.launch {
             while (true) {
-                _playbackState.update { 
+                _playbackState.update {
                     it.copy(
                         currentPositionMs = player.currentPosition.coerceAtLeast(0L),
                         durationMs = player.duration.coerceAtLeast(0L)
-                    ) 
+                    )
                 }
                 delay(500)
             }
@@ -290,5 +373,12 @@ class MusicPlayerManager(
     private fun stopProgressTracker() {
         progressJob?.cancel()
         progressJob = null
+    }
+
+    private companion object {
+        const val MIN_UPCOMING_SONGS = 3
+        const val AUTOPLAY_BATCH = 10
+        const val RECENT_MEMORY = 40
+        const val MAX_CONSECUTIVE_ERRORS = 3
     }
 }

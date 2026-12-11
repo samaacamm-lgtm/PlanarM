@@ -25,23 +25,23 @@ class AudioStreamResolverImpl(
             }
             if (offline != null) return@withContext offline
 
-            try {
-                if (videoId.length < 5) {
-                    FALLBACK_STREAM_URL
-                } else {
-                    val url = if (videoId.startsWith("http")) {
-                        videoId
-                    } else {
-                        "https://www.youtube.com/watch?v=$videoId"
-                    }
-                    val streamInfo = StreamInfo.getInfo(ServiceList.YouTube, url)
-                    val bestAudio = streamInfo.audioStreams
-                        .filter { !it.content.isNullOrBlank() }
-                        .maxByOrNull { it.averageBitrate }
-                    bestAudio?.content ?: FALLBACK_STREAM_URL
-                }
-            } catch (e: Exception) {
+            if (videoId.length < 5) {
+                // ID contoh dari data dummy
                 FALLBACK_STREAM_URL
+            } else {
+                val url = if (videoId.startsWith("http")) {
+                    videoId
+                } else {
+                    "https://www.youtube.com/watch?v=$videoId"
+                }
+                // Kalau gagal dilempar sebagai exception: pemutar melaporkan error dan melompat ke
+                // lagu berikutnya, bukan memutar lagu contoh yang tidak ada hubungannya.
+                val streamInfo = StreamInfo.getInfo(ServiceList.YouTube, url)
+                val bestAudio = streamInfo.audioStreams
+                    .filter { !it.content.isNullOrBlank() }
+                    .maxByOrNull { it.averageBitrate }
+                bestAudio?.content
+                    ?: throw java.io.IOException("Stream audio tidak ditemukan untuk $videoId")
             }
         }
     }
