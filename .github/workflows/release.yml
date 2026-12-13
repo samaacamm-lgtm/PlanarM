@@ -57,12 +57,21 @@ jobs:
         shell: bash
         run: |
           APK=app/build/outputs/apk/debug/app-debug.apk
-          SHA1=$(keytool -printcert -jarfile "$APK" | grep -m1 "SHA1:" | sed 's/.*SHA1: *//')
-          SHA256=$(keytool -printcert -jarfile "$APK" | grep -m1 "SHA256:" | sed 's/.*SHA256: *//')
+          BT=$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)
+          CERTS=$("$ANDROID_HOME/build-tools/$BT/apksigner" verify --print-certs "$APK" 2>&1 || true)
+          # apksigner mencetak heksadesimal huruf kecil tanpa titik dua -> ubah ke format AA:BB:CC
+          fmt() { echo "$1" | tr 'a-f' 'A-F' | sed 's/../&:/g; s/:$//'; }
+          RAW1=$(echo "$CERTS" | awk '/certificate SHA-1 digest/{print $NF; exit}' || true)
+          RAW256=$(echo "$CERTS" | awk '/certificate SHA-256 digest/{print $NF; exit}' || true)
+          DN=$(echo "$CERTS" | awk -F': ' '/certificate DN/{print $2; exit}' || true)
+          SHA1=$(fmt "${RAW1:-tidak terbaca}")
+          SHA256=$(fmt "${RAW256:-tidak terbaca}")
           echo "::notice title=SHA-1 APK::$SHA1"
           echo "::notice title=SHA-256 APK::$SHA256"
+          echo "::notice title=Penanda tangan APK::${DN:-tidak terbaca}"
           {
             echo "### Sidik jari tanda tangan APK"
+            echo "- Penanda tangan: \`${DN:-?}\`"
             echo "- SHA-1: \`$SHA1\`"
             echo "- SHA-256: \`$SHA256\`"
           } >> "$GITHUB_STEP_SUMMARY"
