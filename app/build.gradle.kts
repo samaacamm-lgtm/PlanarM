@@ -7,22 +7,65 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
+// Kunci tanda tangan tetap supaya SHA-1 aplikasi tidak berubah di setiap build.
+// - CI (GitHub Actions): PLANARM_KEYSTORE_PATH / _PASSWORD / PLANARM_KEY_ALIAS dari environment
+// - Lokal: keystore.properties (tidak masuk git) berisi storeFile, storePassword, keyAlias, keyPassword
+// Kalau keduanya tidak ada, build memakai debug key bawaan Android Studio (SHA-1 berbeda).
+val keystoreProps = java.util.Properties().apply {
+    val file = rootProject.file("keystore.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+fun signingValue(envName: String, propName: String): String? =
+    System.getenv(envName)?.takeIf { it.isNotBlank() } ?: keystoreProps.getProperty(propName)
+
+val planarmStoreFile = signingValue("PLANARM_KEYSTORE_PATH", "storeFile")
+val planarmStorePassword = signingValue("PLANARM_KEYSTORE_PASSWORD", "storePassword")
+val planarmKeyAlias = signingValue("PLANARM_KEY_ALIAS", "keyAlias")
+val planarmKeyPassword = signingValue("PLANARM_KEY_PASSWORD", "keyPassword") ?: planarmStorePassword
+val hasPlanarmSigning = planarmStoreFile != null &&
+    file(planarmStoreFile).exists() &&
+    planarmStorePassword != null &&
+    planarmKeyAlias != null
+
+// Web client ID untuk "Masuk dengan Google" (dari Google Cloud Console). Boleh kosong:
+// tombol masuk akan menjelaskan bahwa belum dikonfigurasi.
+val googleWebClientId: String = (System.getenv("GOOGLE_WEB_CLIENT_ID")?.takeIf { it.isNotBlank() }
+    ?: keystoreProps.getProperty("googleWebClientId")
+    ?: "")
+
 android {
     namespace = "com.example.planarm"
     compileSdk = 35
+
+    signingConfigs {
+        if (hasPlanarmSigning) {
+            create("planarm") {
+                storeFile = file(planarmStoreFile!!)
+                storePassword = planarmStorePassword
+                keyAlias = planarmKeyAlias
+                keyPassword = planarmKeyPassword
+            }
+        }
+    }
 
     defaultConfig {
         applicationId = "com.example.planarm"
         minSdk = 24
         targetSdk = 34
-        versionCode = 500
-        versionName = "0.5.0"
+        versionCode = 501
+        versionName = "0.5.1"
+
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
+        debug {
+            if (hasPlanarmSigning) signingConfig = signingConfigs.getByName("planarm")
+        }
         release {
+            if (hasPlanarmSigning) signingConfig = signingConfigs.getByName("planarm")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -40,6 +83,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -73,6 +117,11 @@ dependencies {
 
     // Coil
     implementation(libs.coil.compose)
+
+    // Masuk dengan Google (Credential Manager)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services.auth)
+    implementation(libs.googleid)
 
     // Media3
     implementation(libs.media3.exoplayer)

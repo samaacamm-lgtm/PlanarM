@@ -1,5 +1,6 @@
 package com.example.planarm.player
 
+import com.example.planarm.data.preferences.AudioQuality
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.ServiceList
@@ -14,7 +15,8 @@ interface AudioStreamResolver {
  * Lagu yang sudah diunduh diputar dari file (bisa offline) dan tidak memanggil YouTube lagi.
  */
 class AudioStreamResolverImpl(
-    private val offlineLookup: suspend (String) -> String? = { null }
+    private val offlineLookup: suspend (String) -> String? = { null },
+    private val qualityProvider: () -> AudioQuality = { AudioQuality.HIGH }
 ) : AudioStreamResolver {
     override suspend fun getAudioUrl(videoId: String): String {
         return withContext(Dispatchers.IO) {
@@ -37,10 +39,11 @@ class AudioStreamResolverImpl(
                 // Kalau gagal dilempar sebagai exception: pemutar melaporkan error dan melompat ke
                 // lagu berikutnya, bukan memutar lagu contoh yang tidak ada hubungannya.
                 val streamInfo = StreamInfo.getInfo(ServiceList.YouTube, url)
-                val bestAudio = streamInfo.audioStreams
-                    .filter { !it.content.isNullOrBlank() }
-                    .maxByOrNull { it.averageBitrate }
-                bestAudio?.content
+                val chosen = AudioQualitySelector.select(
+                    streamInfo.audioStreams.filter { !it.content.isNullOrBlank() },
+                    qualityProvider()
+                ) { it.averageBitrate }
+                chosen?.content
                     ?: throw java.io.IOException("Stream audio tidak ditemukan untuk $videoId")
             }
         }

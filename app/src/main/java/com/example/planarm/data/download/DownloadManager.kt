@@ -8,6 +8,8 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
 import com.example.planarm.data.local.dao.LibraryDao
 import com.example.planarm.data.local.entity.DownloadedSongEntity
+import com.example.planarm.data.preferences.AudioQuality
+import com.example.planarm.player.AudioQualitySelector
 import com.example.planarm.ui.data.DummySong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -53,7 +55,8 @@ sealed interface DownloadState {
 @SuppressLint("UnsafeOptInUsageError")
 class DownloadManager(
     private val context: Context,
-    private val dao: LibraryDao
+    private val dao: LibraryDao,
+    private val qualityProvider: () -> AudioQuality = { AudioQuality.HIGH }
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val semaphore = Semaphore(MAX_PARALLEL_DOWNLOADS)
@@ -204,9 +207,12 @@ class DownloadManager(
     private suspend fun resolveTarget(songId: String): Target? = withContext(Dispatchers.IO) {
         val url = if (songId.startsWith("http")) songId else "https://www.youtube.com/watch?v=$songId"
         val info = StreamInfo.getInfo(ServiceList.YouTube, url)
-        val best = info.audioStreams
-            .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && !it.content.isNullOrBlank() }
-            .maxByOrNull { it.averageBitrate }
+        val best = AudioQualitySelector.select(
+            info.audioStreams.filter {
+                it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && !it.content.isNullOrBlank()
+            },
+            qualityProvider()
+        ) { it.averageBitrate }
         best?.let { Target(url = it.content, extension = it.format?.suffix ?: "m4a") }
     }
 

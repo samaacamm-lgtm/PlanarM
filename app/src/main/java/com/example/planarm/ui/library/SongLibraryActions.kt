@@ -130,7 +130,8 @@ fun PlaylistNameDialog(
     confirmLabel: String,
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
-    initialName: String = ""
+    initialName: String = "",
+    placeholder: String = "Nama daftar putar"
 ) {
     var name by remember { mutableStateOf(initialName) }
     val canConfirm = name.isNotBlank()
@@ -151,7 +152,7 @@ fun PlaylistNameDialog(
                 value = name,
                 onValueChange = { if (it.length <= MAX_PLAYLIST_NAME_LENGTH) name = it },
                 singleLine = true,
-                placeholder = { Text("Nama daftar putar", color = PlanarTextSecondary) },
+                placeholder = { Text(placeholder, color = PlanarTextSecondary) },
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = PlanarTextPrimary,
                     unfocusedTextColor = PlanarTextPrimary,

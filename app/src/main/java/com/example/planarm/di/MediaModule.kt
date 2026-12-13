@@ -9,6 +9,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.example.planarm.data.preferences.AppPreferences
 import com.example.planarm.data.repository.MusicRepository
 import com.example.planarm.data.repository.RelatedSongsRepository
 import com.example.planarm.player.AudioStreamResolver
@@ -51,7 +52,8 @@ object MediaModule {
     fun provideExoPlayer(
         @ApplicationContext context: Context,
         audioAttributes: AudioAttributes,
-        audioStreamResolver: AudioStreamResolver
+        audioStreamResolver: AudioStreamResolver,
+        appPreferences: AppPreferences
     ): ExoPlayer {
         // URL hasil resolusi disimpan sebentar: seek memicu pembukaan ulang data source, dan
         // memanggil NewPipe lagi tiap seek akan terasa lambat.
@@ -62,10 +64,12 @@ object MediaModule {
             if (uri.scheme == SONG_URI_SCHEME) {
                 val songId = uri.lastPathSegment.orEmpty()
                 val now = System.currentTimeMillis()
-                val cached = resolvedUrls[songId]?.takeIf { now - it.second < RESOLVED_URL_TTL_MS }
+                // Kualitas ikut jadi kunci cache: ganti kualitas langsung berlaku di lagu berikutnya
+                val cacheKey = "$songId|${appPreferences.settings.value.audioQuality}"
+                val cached = resolvedUrls[cacheKey]?.takeIf { now - it.second < RESOLVED_URL_TTL_MS }
                 val url = cached?.first ?: try {
                     runBlocking { audioStreamResolver.getAudioUrl(songId) }
-                        .also { resolvedUrls[songId] = it to now }
+                        .also { resolvedUrls[cacheKey] = it to now }
                 } catch (e: IOException) {
                     throw e
                 } catch (e: Exception) {

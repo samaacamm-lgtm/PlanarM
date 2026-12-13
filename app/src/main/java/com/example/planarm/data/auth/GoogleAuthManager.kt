@@ -1,0 +1,106 @@
+package com.example.planarm.data.auth
+
+import android.app.Activity
+import android.content.Context
+import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
+import com.example.planarm.BuildConfig
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
+import kotlinx.coroutines.CancellationException
+
+data class GoogleAccountInfo(
+    val name: String,
+    val email: String,
+    val photoUrl: String?
+)
+
+/** Gagal masuk dengan pesan yang siap ditampilkan; [cancelled] true kalau pengguna membatalkan. */
+class SignInException(
+    val userMessage: String,
+    val cancelled: Boolean = false,
+    cause: Throwable? = null
+) : Exception(userMessage, cause)
+
+/**
+ * Masuk dengan Google lewat Credential Manager. Butuh Web client ID dari Google Cloud Console
+ * (GOOGLE_WEB_CLIENT_ID) dan klien OAuth Android yang memakai package name + SHA-1 aplikasi.
+ */
+class GoogleAuthManager(private val context: Context) {
+
+    val isConfigured: Boolean
+        get() = BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank()
+
+    suspend fun signIn(activity: Activity): Result<GoogleAccountInfo> {
+        if (!isConfigured) {
+            return Result.failure(
+                SignInException(
+                    "Masuk dengan Google belum dikonfigurasi di versi ini (Web client ID belum diisi)."
+                )
+            )
+        }
+        return try {
+            val option = GetSignInWithGoogleOption.Builder(BuildConfig.GOOGLE_WEB_CLIENT_ID).build()
+            val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
+            val response = CredentialManager.create(activity).getCredential(activity, request)
+
+            val credential = response.credential
+            if (credential is CustomCredential &&
+                credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+            ) {
+                val google = GoogleIdTokenCredential.createFrom(credential.data)
+                Result.success(
+                    GoogleAccountInfo(
+                        name = google.displayName
+                            ?: google.givenName
+                            ?: google.id.substringBefore('@'),
+                        email = google.id,
+                        photoUrl = google.profilePictureUri?.toString()
+                    )
+                )
+            } else {
+                Result.failure(SignInException("Jenis kredensial tidak dikenali."))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: GetCredentialCancellationException) {
+            Result.failure(SignInException("Masuk dibatalkan.", cancelled = true, cause = e))
+        } catch (e: NoCredentialException) {
+            Result.failure(
+                SignInException(
+                    "Tidak ada akun Google di perangkat ini. Tambahkan akun Google di Pengaturan lalu coba lagi.",
+                    cause = e
+                )
+            )
+        } catch (e: GetCredentialException) {
+            Result.failure(
+                SignInException(
+                    "Gagal masuk dengan Google (${e.type.substringAfterLast('.')}). " +
+                        "Pastikan SHA-1 aplikasi sudah didaftarkan di Google Cloud Console.",
+                    cause = e
+                )
+            )
+        } catch (e: GoogleIdTokenParsingException) {
+            Result.failure(SignInException("Respons Google tidak valid.", cause = e))
+        } catch (e: Exception) {
+            Result.failure(SignInException("Gagal masuk: ${e.message ?: "kesalahan tidak diketahui"}", cause = e))
+        }
+    }
+
+    /** Menghapus status kredensial agar pemilih akun Google muncul lagi pada masuk berikutnya. */
+    suspend fun signOut() {
+        try {
+            CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Keluar tetap berhasil secara lokal
+        }
+    }
+}

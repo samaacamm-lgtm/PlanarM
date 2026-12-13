@@ -31,11 +31,41 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Siapkan kunci tanda tangan tetap
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.PLANARM_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/planarm.jks"
+            echo "PLANARM_KEYSTORE_PATH=$RUNNER_TEMP/planarm.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Secret PLANARM_KEYSTORE_BASE64 belum ada: APK memakai debug key sementara (SHA-1 berubah-ubah)."
+          fi
+
       - name: Build debug APK
         shell: bash   # bash -eo pipefail, supaya kegagalan Gradle tidak tertelan oleh tee
+        env:
+          PLANARM_KEYSTORE_PASSWORD: ${{ secrets.PLANARM_KEYSTORE_PASSWORD }}
+          PLANARM_KEY_ALIAS: ${{ secrets.PLANARM_KEY_ALIAS }}
+          GOOGLE_WEB_CLIENT_ID: ${{ vars.GOOGLE_WEB_CLIENT_ID }}
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --stacktrace --no-daemon 2>&1 | tee build.log
+
+      - name: Tampilkan SHA-1 tanda tangan APK
+        shell: bash
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          SHA1=$(keytool -printcert -jarfile "$APK" | grep -m1 "SHA1:" | sed 's/.*SHA1: *//')
+          SHA256=$(keytool -printcert -jarfile "$APK" | grep -m1 "SHA256:" | sed 's/.*SHA256: *//')
+          echo "::notice title=SHA-1 APK::$SHA1"
+          echo "::notice title=SHA-256 APK::$SHA256"
+          {
+            echo "### Sidik jari tanda tangan APK"
+            echo "- SHA-1: \`$SHA1\`"
+            echo "- SHA-256: \`$SHA256\`"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Ringkas error kompilasi
         if: failure()

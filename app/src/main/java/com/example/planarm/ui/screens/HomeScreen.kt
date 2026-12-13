@@ -36,6 +36,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import com.example.planarm.ui.components.GlassSurface
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -68,28 +73,79 @@ import dev.chrisbanes.haze.hazeSource
 @Composable
 fun HomeScreen(
     viewModel: MainViewModel,
-    onOpenArtist: (DummySong) -> Unit = {}
+    onOpenArtist: (DummySong) -> Unit = {},
+    onOpenAccount: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val playHistory by viewModel.playHistory.collectAsState()
+    val accountProfile by viewModel.account.profile.collectAsState()
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     val filteredRecommendations = viewModel.getFilteredRecommendations(uiState.selectedCategory)
     val greetingText = viewModel.getGreeting()
 
-    HomeScreenContent(
-        greetingText = greetingText,
-        selectedCategory = uiState.selectedCategory,
-        categories = DummyData.categories,
-        recentlyPlayed = playHistory,
-        recommendations = filteredRecommendations,
-        onCategoryClick = { category -> viewModel.onCategorySelected(category) },
-        onSongClick = { song -> viewModel.playSong(song, filteredRecommendations) },
-        onViewArtistClick = onOpenArtist,
-        recommendationSubtitle = uiState.personalizedLabel
-            ?.takeIf { uiState.selectedCategory == "Semua" && uiState.personalizedRecommendations.isNotEmpty() },
-        isRefreshingRecommendations = uiState.isLoadingPersonalized,
-        onRefreshRecommendations = { viewModel.refreshRecommendations() }
-    )
+    Box(modifier = Modifier.fillMaxSize()) {
+        HomeScreenContent(
+            greetingText = greetingText,
+            selectedCategory = uiState.selectedCategory,
+            categories = DummyData.categories,
+            recentlyPlayed = playHistory,
+            recommendations = filteredRecommendations,
+            onCategoryClick = { category -> viewModel.onCategorySelected(category) },
+            onSongClick = { song -> viewModel.playSong(song, filteredRecommendations) },
+            onViewArtistClick = onOpenArtist,
+            recommendationSubtitle = uiState.personalizedLabel
+                ?.takeIf { uiState.selectedCategory == "Semua" && uiState.personalizedRecommendations.isNotEmpty() },
+            isRefreshingRecommendations = uiState.isLoadingPersonalized,
+            onRefreshRecommendations = { viewModel.refreshRecommendations() }
+        )
+
+        AccountButton(
+            photo = accountProfile?.photoModel,
+            onClick = onOpenAccount,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = statusBarTop + 10.dp, end = 16.dp)
+        )
+    }
+}
+
+/** Tombol kaca 40dp di kanan atas Beranda: ikon orang, atau foto profil kalau sudah masuk. */
+@Composable
+private fun AccountButton(
+    photo: Any?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    GlassSurface(
+        modifier = modifier.size(40.dp),
+        shape = CircleShape
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+                .clickable(role = Role.Button, onClick = onClick)
+                .semantics { contentDescription = "Akun" },
+            contentAlignment = Alignment.Center
+        ) {
+            if (photo != null) {
+                AsyncImage(
+                    model = photo,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Outlined.Person,
+                    contentDescription = null,
+                    tint = PlanarTextPrimary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -137,7 +193,7 @@ fun HomeScreenContent(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = PlanarDimens.ScreenPadding)
+                    .padding(start = PlanarDimens.ScreenPadding, end = 64.dp)
                     .padding(bottom = 16.dp)
             ) {
                 Text(

@@ -7,7 +7,9 @@ import androidx.lifecycle.viewModelScope
 import com.example.planarm.data.local.entity.LikedSongEntity
 import com.example.planarm.data.local.entity.PlayHistoryEntity
 import com.example.planarm.data.local.entity.SubscribedArtistEntity
+import com.example.planarm.data.auth.GoogleAuthManager
 import com.example.planarm.data.download.DownloadManager
+import com.example.planarm.data.preferences.AppPreferences
 import com.example.planarm.data.model.ArtistDetail
 import com.example.planarm.data.model.PlaylistDetail
 import com.example.planarm.data.model.SearchResultItem
@@ -55,8 +57,13 @@ class MainViewModel @Inject constructor(
     private val playerManager: MusicPlayerManager,
     libraryRepository: LibraryRepository,
     downloadManager: DownloadManager,
-    relatedSongsRepository: RelatedSongsRepository
+    relatedSongsRepository: RelatedSongsRepository,
+    appPreferences: AppPreferences,
+    googleAuthManager: GoogleAuthManager
 ) : ViewModel() {
+
+    /** Akun Google, profil, dan pengaturan aplikasi. */
+    val account = AccountController(appPreferences, googleAuthManager, viewModelScope)
 
     /** Daftar putar buatan pengguna, album tersimpan, unduhan, dan lagu yang baru ditambahkan. */
     val library = LibraryController(
@@ -789,7 +796,9 @@ class MainViewModel @Inject constructor(
             playerManager: MusicPlayerManager,
             libraryRepository: LibraryRepository,
             downloadManager: DownloadManager,
-            relatedSongsRepository: RelatedSongsRepository
+            relatedSongsRepository: RelatedSongsRepository,
+            appPreferences: AppPreferences,
+            googleAuthManager: GoogleAuthManager
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -798,7 +807,9 @@ class MainViewModel @Inject constructor(
                     playerManager,
                     libraryRepository,
                     downloadManager,
-                    relatedSongsRepository
+                    relatedSongsRepository,
+                    appPreferences,
+                    googleAuthManager
                 ) as T
             }
         }

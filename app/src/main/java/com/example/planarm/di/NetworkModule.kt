@@ -2,7 +2,9 @@ package com.example.planarm.di
 
 import android.content.Context
 import android.net.Uri
+import com.example.planarm.data.auth.GoogleAuthManager
 import com.example.planarm.data.download.DownloadManager
+import com.example.planarm.data.preferences.AppPreferences
 import com.example.planarm.data.local.dao.LibraryDao
 import com.example.planarm.data.local.dao.MusicDao
 import com.example.planarm.data.remote.DownloaderImpl
@@ -64,22 +66,42 @@ object NetworkModule {
 
     @Provides
     @Singleton
-    fun provideDownloadManager(
-        @ApplicationContext context: Context,
-        libraryDao: LibraryDao
-    ): DownloadManager {
-        return DownloadManager(context, libraryDao)
+    fun provideAppPreferences(@ApplicationContext context: Context): AppPreferences {
+        return AppPreferences(context)
     }
 
     @Provides
     @Singleton
-    fun provideAudioStreamResolver(libraryDao: LibraryDao): AudioStreamResolver {
-        // Lagu yang sudah diunduh diputar dari file lokal (bisa offline).
-        return AudioStreamResolverImpl { songId ->
-            libraryDao.getDownloadedSong(songId)
-                ?.let { File(it.filePath) }
-                ?.takeIf { it.exists() }
-                ?.let { Uri.fromFile(it).toString() }
-        }
+    fun provideGoogleAuthManager(@ApplicationContext context: Context): GoogleAuthManager {
+        return GoogleAuthManager(context)
+    }
+
+    @Provides
+    @Singleton
+    fun provideDownloadManager(
+        @ApplicationContext context: Context,
+        libraryDao: LibraryDao,
+        appPreferences: AppPreferences
+    ): DownloadManager {
+        return DownloadManager(context, libraryDao) { appPreferences.settings.value.audioQuality }
+    }
+
+    @Provides
+    @Singleton
+    fun provideAudioStreamResolver(
+        libraryDao: LibraryDao,
+        appPreferences: AppPreferences
+    ): AudioStreamResolver {
+        // Lagu yang sudah diunduh diputar dari file lokal (bisa offline); selain itu stream
+        // dipilih sesuai pengaturan kualitas audio.
+        return AudioStreamResolverImpl(
+            offlineLookup = { songId ->
+                libraryDao.getDownloadedSong(songId)
+                    ?.let { File(it.filePath) }
+                    ?.takeIf { it.exists() }
+                    ?.let { Uri.fromFile(it).toString() }
+            },
+            qualityProvider = { appPreferences.settings.value.audioQuality }
+        )
     }
 }

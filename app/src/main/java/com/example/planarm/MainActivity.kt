@@ -52,6 +52,7 @@ import com.example.planarm.ui.library.LocalSongLibraryActions
 import com.example.planarm.ui.library.PlaylistNameDialog
 import com.example.planarm.ui.library.SongLibraryActions
 import com.example.planarm.ui.main.MainViewModel
+import com.example.planarm.ui.screens.AccountScreen
 import com.example.planarm.ui.screens.ArtistDetailScreen
 import com.example.planarm.ui.screens.CollectionScreen
 import com.example.planarm.ui.screens.CollectionSection
@@ -102,7 +103,8 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            PlanarMTheme {
+            val appSettings by mainViewModel.account.settings.collectAsState()
+            PlanarMTheme(liquidGlassEnabled = appSettings.glassEffect) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
@@ -122,6 +124,7 @@ fun PlanarMAppContent(viewModel: MainViewModel) {
     var reopenedFromNowPlaying by remember { mutableStateOf(false) }
     var isNowPlayingOpen by remember { mutableStateOf(false) }
     var isPlaylistOpen by remember { mutableStateOf(false) }
+    var isAccountOpen by remember { mutableStateOf(false) }
     var reopenPlaylistAfterArtist by remember { mutableStateOf(false) }
     var collectionSection by remember { mutableStateOf<CollectionSection?>(null) }
     var songToAdd by remember { mutableStateOf<DummySong?>(null) }
@@ -221,6 +224,7 @@ fun PlanarMAppContent(viewModel: MainViewModel) {
 
     BackHandler(
         enabled = isNowPlayingOpen ||
+            isAccountOpen ||
             isPlaylistOpen ||
             artistRoute != null ||
             isCollectionSectionOpen ||
@@ -228,6 +232,7 @@ fun PlanarMAppContent(viewModel: MainViewModel) {
     ) {
         when {
             isNowPlayingOpen -> isNowPlayingOpen = false
+            isAccountOpen -> isAccountOpen = false
             isPlaylistOpen -> closePlaylistScreen()
             artistRoute != null -> navigateBackFromArtist()
             isCollectionSectionOpen -> collectionSection = null
@@ -260,15 +265,17 @@ fun PlanarMAppContent(viewModel: MainViewModel) {
                             artistRoute != null && uiState.selectedArtistDetail != null
                         val showPlaylistOverlay =
                             isPlaylistOpen && uiState.selectedPlaylistDetail != null
-                        val tabHaze = if (showArtistOverlay || showPlaylistOverlay) null else hazeState
-                        val artistHaze = if (showPlaylistOverlay) null else hazeState
+                        val tabHaze = if (showArtistOverlay || showPlaylistOverlay || isAccountOpen) null else hazeState
+                        val artistHaze = if (showPlaylistOverlay || isAccountOpen) null else hazeState
+                        val playlistHaze = if (isAccountOpen) null else hazeState
 
                         // Underlying tab stays mounted so scroll position is preserved
                         CompositionLocalProvider(LocalHazeState provides tabHaze) {
                             when (currentTab) {
                                 NavigationTab.BERANDA -> HomeScreen(
                                     viewModel = viewModel,
-                                    onOpenArtist = navigateToSongArtist
+                                    onOpenArtist = navigateToSongArtist,
+                                    onOpenAccount = { isAccountOpen = true }
                                 )
                                 NavigationTab.CARI -> SearchScreen(
                                     viewModel = viewModel,
@@ -311,12 +318,14 @@ fun PlanarMAppContent(viewModel: MainViewModel) {
                         // Album / Playlist overlay (di atas profil artis, di bawah bar melayang)
                         val activePlaylistDetail = uiState.selectedPlaylistDetail
                         if (isPlaylistOpen && activePlaylistDetail != null) {
-                            PlaylistDetailScreen(
-                                viewModel = viewModel,
-                                playlist = activePlaylistDetail,
-                                onBackClick = closePlaylistScreen,
-                                onOpenArtist = navigateToArtist
-                            )
+                            CompositionLocalProvider(LocalHazeState provides playlistHaze) {
+                                PlaylistDetailScreen(
+                                    viewModel = viewModel,
+                                    playlist = activePlaylistDetail,
+                                    onBackClick = closePlaylistScreen,
+                                    onOpenArtist = navigateToArtist
+                                )
+                            }
                         }
 
                         // Floating Glass MiniPlayer + BottomBar overlaid above scrollable content
@@ -357,6 +366,23 @@ fun PlanarMAppContent(viewModel: MainViewModel) {
                                         collectionSection = null
                                     }
                                     currentTab = tab
+                                }
+                            )
+                        }
+
+                        // Halaman Akun: layar penuh di atas segalanya (termasuk bar melayang)
+                        if (isAccountOpen) {
+                            AccountScreen(
+                                viewModel = viewModel,
+                                onClose = { isAccountOpen = false },
+                                onOpenDownloads = {
+                                    isAccountOpen = false
+                                    artistRoute = null
+                                    reopenedFromNowPlaying = false
+                                    viewModel.closeArtistChannel()
+                                    closePlaylistScreen()
+                                    currentTab = NavigationTab.KOLEKSI
+                                    collectionSection = CollectionSection.DOWNLOADS
                                 }
                             )
                         }
