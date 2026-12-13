@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -11,7 +13,7 @@ plugins {
 // - CI (GitHub Actions): PLANARM_KEYSTORE_PATH / _PASSWORD / PLANARM_KEY_ALIAS dari environment
 // - Lokal: keystore.properties (tidak masuk git) berisi storeFile, storePassword, keyAlias, keyPassword
 // Kalau keduanya tidak ada, build memakai debug key bawaan Android Studio (SHA-1 berbeda).
-val keystoreProps = java.util.Properties().apply {
+val keystoreProps = Properties().apply {
     val file = rootProject.file("keystore.properties")
     if (file.exists()) file.inputStream().use { load(it) }
 }
