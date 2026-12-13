@@ -84,6 +84,15 @@ jobs:
           } > errors.txt
           MSG=$(sed 's/%/%25/g' errors.txt | awk '{printf "%s%%0A", $0}')
           echo "::error title=Ringkasan error Gradle::${MSG:0:3500}"
+          # Cadangan: 60 baris terakhir log, dipecah per 12 baris
+          tail -n 60 build.log | sed 's/%/%25/g' > tail.txt
+          split -l 12 tail.txt tailpart_
+          N=0
+          for f in tailpart_*; do
+            N=$((N+1))
+            CHUNK=$(awk '{printf "%s%%0A", $0}' "$f")
+            echo "::error title=Log akhir bagian $N::${CHUNK:0:3500}"
+          done
 
       - name: Siapkan APK dan catatan rilis
         id: meta
