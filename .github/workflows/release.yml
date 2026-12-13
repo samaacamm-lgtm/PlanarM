@@ -74,12 +74,16 @@ jobs:
           {
             echo "### Build gagal"
             echo '```'
-            grep -E "^e: |What went wrong|Execution failed|error:" -A2 build.log | head -120 || true
+            grep -E "^e: |What went wrong|Execution failed|error:|Could not" -A3 build.log | head -150 || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          grep -E "^e: " build.log | head -40 | while IFS= read -r line; do
-            echo "::error::${line}"
-          done || true
+          # Anotasi ringkas (bisa dibaca lewat API tanpa mengunduh log)
+          {
+            grep -E "^e: " build.log | head -8 || true
+            awk '/\* What went wrong:/{f=1;next} /\* Try:/{f=0} f' build.log | head -25 || true
+          } > errors.txt
+          MSG=$(sed 's/%/%25/g' errors.txt | awk '{printf "%s%%0A", $0}')
+          echo "::error title=Ringkasan error Gradle::${MSG:0:3500}"
 
       - name: Siapkan APK dan catatan rilis
         id: meta
