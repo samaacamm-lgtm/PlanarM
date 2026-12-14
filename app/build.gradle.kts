@@ -7,6 +7,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
+    alias(libs.plugins.google.services)
 }
 
 // Kunci tanda tangan tetap supaya SHA-1 aplikasi tidak berubah di setiap build.
@@ -51,7 +52,9 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.example.planarm"
+        // Harus sama dengan package yang didaftarkan di Firebase (google-services.json).
+        // namespace tetap com.example.planarm (package kode Kotlin), keduanya boleh berbeda.
+        applicationId = "com.planarm.planar"
         minSdk = 24
         targetSdk = 34
         versionCode = 501
@@ -119,6 +122,10 @@ dependencies {
 
     // Coil
     implementation(libs.coil.compose)
+
+    // Firebase (BoM mengatur versi semua pustaka Firebase)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.analytics)
 
     // Masuk dengan Google (Credential Manager)
     implementation(libs.androidx.credentials)

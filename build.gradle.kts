@@ -6,4 +6,6 @@ plugins {
     alias(libs.plugins.kotlin.serialization) apply false
     alias(libs.plugins.ksp) apply false
     alias(libs.plugins.hilt) apply false
+    // Plugin Google services (membaca app/google-services.json)
+    alias(libs.plugins.google.services) apply false
 }

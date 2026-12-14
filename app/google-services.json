@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "160428434682",
+    "project_id": "planarm-25922",
+    "storage_bucket": "planarm-25922.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:160428434682:android:af15bcac838acdc5a8d543",
+        "android_client_info": {
+          "package_name": "com.planarm.planar"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "160428434682-j4v31rctbkhiddv0agmuo1t6bi16u3q9.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAnFvc5fyK5-6Z8WMMFZ8XUaiW8Kk6RRV8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "160428434682-j4v31rctbkhiddv0agmuo1t6bi16u3q9.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

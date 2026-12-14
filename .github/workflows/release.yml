@@ -66,11 +66,14 @@ jobs:
           DN=$(echo "$CERTS" | awk -F': ' '/certificate DN/{print $2; exit}' || true)
           SHA1=$(fmt "${RAW1:-tidak terbaca}")
           SHA256=$(fmt "${RAW256:-tidak terbaca}")
+          PKG=$("$ANDROID_HOME/build-tools/$BT/aapt2" dump packagename "$APK" 2>/dev/null || echo "tidak terbaca")
+          echo "::notice title=Package APK::$PKG"
           echo "::notice title=SHA-1 APK::$SHA1"
           echo "::notice title=SHA-256 APK::$SHA256"
           echo "::notice title=Penanda tangan APK::${DN:-tidak terbaca}"
           {
             echo "### Sidik jari tanda tangan APK"
+            echo "- Package: \`$PKG\`"
             echo "- Penanda tangan: \`${DN:-?}\`"
             echo "- SHA-1: \`$SHA1\`"
             echo "- SHA-256: \`$SHA256\`"

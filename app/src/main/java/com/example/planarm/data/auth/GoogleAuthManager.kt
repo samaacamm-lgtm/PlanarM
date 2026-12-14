@@ -10,6 +10,7 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
 import com.example.planarm.BuildConfig
+import com.example.planarm.R
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
@@ -29,24 +30,31 @@ class SignInException(
 ) : Exception(userMessage, cause)
 
 /**
- * Masuk dengan Google lewat Credential Manager. Butuh Web client ID dari Google Cloud Console
- * (GOOGLE_WEB_CLIENT_ID) dan klien OAuth Android yang memakai package name + SHA-1 aplikasi.
+ * Masuk dengan Google lewat Credential Manager. Web client ID diambil dari google-services.json
+ * (plugin Google services menjadikannya string `default_web_client_id`); GOOGLE_WEB_CLIENT_ID di
+ * build bisa dipakai untuk menimpanya. Klien OAuth Android (package + SHA-1 aplikasi) harus sudah
+ * terdaftar di proyek Firebase / Google Cloud yang sama.
  */
 class GoogleAuthManager(private val context: Context) {
 
+    private val serverClientId: String
+        get() = BuildConfig.GOOGLE_WEB_CLIENT_ID.ifBlank {
+            context.getString(R.string.default_web_client_id)
+        }
+
     val isConfigured: Boolean
-        get() = BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank()
+        get() = serverClientId.isNotBlank()
 
     suspend fun signIn(activity: Activity): Result<GoogleAccountInfo> {
         if (!isConfigured) {
             return Result.failure(
                 SignInException(
-                    "Masuk dengan Google belum dikonfigurasi di versi ini (Web client ID belum diisi)."
+                    "Masuk dengan Google belum dikonfigurasi di versi ini (Web client ID tidak ditemukan)."
                 )
             )
         }
         return try {
-            val option = GetSignInWithGoogleOption.Builder(BuildConfig.GOOGLE_WEB_CLIENT_ID).build()
+            val option = GetSignInWithGoogleOption.Builder(serverClientId).build()
             val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
             val response = CredentialManager.create(activity).getCredential(activity, request)
 
