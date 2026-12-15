@@ -127,7 +127,11 @@ dependencies {
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.analytics)
     implementation(libs.firebase.auth)
-    implementation(libs.firebase.firestore)
+    // protolite-well-known-types berisi kelas yang sama dengan protobuf-javalite (dibawa NewPipeExtractor);
+    // dikeluarkan supaya tidak ada "Duplicate class com.google.protobuf.*".
+    implementation(libs.firebase.firestore) {
+        exclude(group = "com.google.firebase", module = "protolite-well-known-types")
+    }
 
     // Masuk dengan Google (Credential Manager)
     implementation(libs.androidx.credentials)
