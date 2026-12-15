@@ -41,6 +41,13 @@ class AppPreferences(context: Context) {
     private val _profile = MutableStateFlow(readProfile())
     val profile: StateFlow<AccountProfile?> = _profile.asStateFlow()
 
+    /** UID akun cloud yang terakhir disinkronkan di perangkat ini (untuk mendeteksi pergantian akun). */
+    var lastSyncedUid: String?
+        get() = prefs.getString(KEY_LAST_SYNCED_UID, null)
+        set(value) {
+            prefs.edit().putString(KEY_LAST_SYNCED_UID, value).apply()
+        }
+
     fun setAudioQuality(quality: AudioQuality) {
         prefs.edit().putString(KEY_AUDIO_QUALITY, quality.name).apply()
         _settings.value = _settings.value.copy(audioQuality = quality)
@@ -138,6 +145,7 @@ class AppPreferences(context: Context) {
         const val FILE_NAME = "planarm_prefs"
         const val KEY_AUDIO_QUALITY = "audio_quality"
         const val KEY_GLASS_EFFECT = "glass_effect"
+        const val KEY_LAST_SYNCED_UID = "last_synced_uid"
         const val KEY_PROFILE_NAME = "profile_name"
         const val KEY_PROFILE_EMAIL = "profile_email"
         const val KEY_PROFILE_PHOTO_URL = "profile_photo_url"

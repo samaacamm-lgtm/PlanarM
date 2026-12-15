@@ -2,6 +2,7 @@ package com.example.planarm.ui.main
 
 import android.app.Activity
 import android.net.Uri
+import com.example.planarm.data.auth.GoogleAccountInfo
 import com.example.planarm.data.auth.GoogleAuthManager
 import com.example.planarm.data.preferences.AccountProfile
 import com.example.planarm.data.preferences.AppPreferences
@@ -23,11 +24,11 @@ class AccountController(
     val isGoogleConfigured: Boolean
         get() = auth.isConfigured
 
-    fun signIn(activity: Activity, onResult: (Result<Unit>) -> Unit) {
+    fun signIn(activity: Activity, onResult: (Result<GoogleAccountInfo>) -> Unit) {
         scope.launch {
             val result = auth.signIn(activity)
             result.onSuccess { preferences.signIn(it.name, it.email, it.photoUrl) }
-            onResult(result.map { })
+            onResult(result)
         }
     }
 

@@ -51,6 +51,26 @@ interface LibraryDao {
     @Query("DELETE FROM playlist_songs WHERE playlistId = :playlistId AND songId = :songId")
     suspend fun deletePlaylistSong(playlistId: Long, songId: String)
 
+    // ---- Dipakai sinkronisasi cloud ----
+
+    @Query("SELECT * FROM playlists")
+    suspend fun getPlaylistsOnce(): List<PlaylistEntity>
+
+    @Query("SELECT * FROM playlist_songs ORDER BY id ASC")
+    suspend fun getAllPlaylistSongsOnce(): List<PlaylistSongEntity>
+
+    @Query("SELECT * FROM playlist_songs ORDER BY id ASC")
+    fun getAllPlaylistSongsAscending(): Flow<List<PlaylistSongEntity>>
+
+    @Query("SELECT * FROM playlists WHERE createdAt = :createdAt LIMIT 1")
+    suspend fun getPlaylistByCreatedAt(createdAt: Long): PlaylistEntity?
+
+    @Query("DELETE FROM playlists")
+    suspend fun clearPlaylists()
+
+    @Query("DELETE FROM playlist_songs")
+    suspend fun clearPlaylistSongs()
+
     // ---- Album / daftar putar YouTube yang disimpan ----
 
     @Query("SELECT * FROM saved_playlists ORDER BY savedAt DESC")

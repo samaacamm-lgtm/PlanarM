@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.planarm.BuildConfig
 import com.example.planarm.data.auth.SignInException
+import com.example.planarm.data.cloud.CloudSyncManager
 import com.example.planarm.data.preferences.AccountProfile
 import com.example.planarm.data.preferences.AppSettings
 import com.example.planarm.data.preferences.AudioQuality
@@ -120,6 +121,7 @@ fun AccountScreen(
     val subscribedArtists by viewModel.subscribedArtists.collectAsState()
     val playlists by viewModel.library.playlists.collectAsState()
     val downloads by viewModel.library.downloads.collectAsState()
+    val syncStatus by viewModel.syncStatus.collectAsState()
     var isSigningIn by remember { mutableStateOf(false) }
 
     val photoPicker = rememberLauncherForActivityResult(
@@ -140,6 +142,7 @@ fun AccountScreen(
         downloadCount = downloads.size,
         isSigningIn = isSigningIn,
         isGoogleConfigured = account.isGoogleConfigured,
+        syncStatus = syncStatus,
         versionName = BuildConfig.VERSION_NAME,
         onClose = onClose,
         onSignIn = {
@@ -150,6 +153,11 @@ fun AccountScreen(
                 isSigningIn = true
                 account.signIn(activity) { result ->
                     isSigningIn = false
+                    result.onSuccess { info ->
+                        info.cloudError?.let { message ->
+                            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                        }
+                    }
                     result.onFailure { error ->
                         val signInError = error as? SignInException
                         if (signInError?.cancelled != true) {
@@ -194,7 +202,8 @@ fun AccountScreenContent(
     onRenameProfile: (String) -> Unit,
     onAudioQualityChange: (AudioQuality) -> Unit,
     onGlassEffectChange: (Boolean) -> Unit,
-    onOpenDownloads: () -> Unit
+    onOpenDownloads: () -> Unit,
+    syncStatus: CloudSyncManager.Status = CloudSyncManager.Status()
 ) {
     val hazeState = LocalHazeState.current
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -237,6 +246,7 @@ fun AccountScreenContent(
             } else {
                 SignedInHero(
                     profile = profile,
+                    syncStatus = syncStatus,
                     subscriptionCount = subscriptionCount,
                     playlistCount = playlistCount,
                     downloadCount = downloadCount,
@@ -510,6 +520,7 @@ private fun SignedOutHero(
 @Composable
 private fun SignedInHero(
     profile: AccountProfile,
+    syncStatus: CloudSyncManager.Status,
     subscriptionCount: Int,
     playlistCount: Int,
     downloadCount: Int,
@@ -588,10 +599,23 @@ private fun SignedInHero(
         )
     }
 
+    Text(
+        text = when {
+            syncStatus.error != null -> syncStatus.error
+            syncStatus.active -> "Lagu disukai, riwayat, dan daftar putar disinkronkan ke akunmu"
+            else -> "Sinkron cloud belum tersambung"
+        },
+        color = if (syncStatus.error != null) SignOutRed else PlanarTextSecondary,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Medium,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.padding(top = 10.dp)
+    )
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 18.dp),
+            .padding(top = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         OutlinePill(text = "Ubah foto", onClick = onPickPhoto, modifier = Modifier.weight(1f))

@@ -21,6 +21,22 @@ interface MusicDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertLikedSong(song: LikedSongEntity)
 
+    // ---- Dipakai sinkronisasi cloud ----
+    @Query("SELECT * FROM liked_songs")
+    suspend fun getLikedSongsOnce(): List<LikedSongEntity>
+
+    @Query("SELECT * FROM play_history ORDER BY playedAt DESC LIMIT 50")
+    fun getRecentHistoryFlow(): Flow<List<PlayHistoryEntity>>
+
+    @Query("SELECT * FROM play_history ORDER BY playedAt DESC LIMIT 50")
+    suspend fun getRecentHistoryOnce(): List<PlayHistoryEntity>
+
+    @Query("DELETE FROM liked_songs")
+    suspend fun clearLikedSongs()
+
+    @Query("DELETE FROM play_history")
+    suspend fun clearPlayHistory()
+
     @Query("DELETE FROM liked_songs WHERE id = :songId")
     suspend fun deleteLikedSong(songId: String)
 

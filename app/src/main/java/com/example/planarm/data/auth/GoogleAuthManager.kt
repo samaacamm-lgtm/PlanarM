@@ -11,15 +11,20 @@ import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
 import com.example.planarm.BuildConfig
 import com.example.planarm.R
+import com.example.planarm.data.cloud.await
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.GoogleAuthProvider
 import kotlinx.coroutines.CancellationException
 
 data class GoogleAccountInfo(
     val name: String,
     val email: String,
-    val photoUrl: String?
+    val photoUrl: String?,
+    /** Terisi kalau masuk Google berhasil tetapi sambungan ke Firebase (sinkron cloud) gagal. */
+    val cloudError: String? = null
 )
 
 /** Gagal masuk dengan pesan yang siap ditampilkan; [cancelled] true kalau pengguna membatalkan. */
@@ -63,13 +68,28 @@ class GoogleAuthManager(private val context: Context) {
                 credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
             ) {
                 val google = GoogleIdTokenCredential.createFrom(credential.data)
+
+                // Hubungkan akun Google ke Firebase Auth: UID-nya dipakai untuk sinkron ke Firestore
+                val cloudError = try {
+                    FirebaseAuth.getInstance()
+                        .signInWithCredential(GoogleAuthProvider.getCredential(google.idToken, null))
+                        .await()
+                    null
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    "Masuk berhasil, tetapi sinkron cloud belum aktif: ${e.message}. " +
+                        "Pastikan Google diaktifkan di Firebase → Authentication → Sign-in method."
+                }
+
                 Result.success(
                     GoogleAccountInfo(
                         name = google.displayName
                             ?: google.givenName
                             ?: google.id.substringBefore('@'),
                         email = google.id,
-                        photoUrl = google.profilePictureUri?.toString()
+                        photoUrl = google.profilePictureUri?.toString(),
+                        cloudError = cloudError
                     )
                 )
             } else {
@@ -103,6 +123,7 @@ class GoogleAuthManager(private val context: Context) {
 
     /** Menghapus status kredensial agar pemilih akun Google muncul lagi pada masuk berikutnya. */
     suspend fun signOut() {
+        FirebaseAuth.getInstance().signOut()
         try {
             CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())
         } catch (e: CancellationException) {

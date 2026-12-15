@@ -8,6 +8,7 @@ import com.example.planarm.data.local.entity.LikedSongEntity
 import com.example.planarm.data.local.entity.PlayHistoryEntity
 import com.example.planarm.data.local.entity.SubscribedArtistEntity
 import com.example.planarm.data.auth.GoogleAuthManager
+import com.example.planarm.data.cloud.CloudSyncManager
 import com.example.planarm.data.download.DownloadManager
 import com.example.planarm.data.preferences.AppPreferences
 import com.example.planarm.data.model.ArtistDetail
@@ -59,8 +60,12 @@ class MainViewModel @Inject constructor(
     downloadManager: DownloadManager,
     relatedSongsRepository: RelatedSongsRepository,
     appPreferences: AppPreferences,
-    googleAuthManager: GoogleAuthManager
+    googleAuthManager: GoogleAuthManager,
+    cloudSyncManager: CloudSyncManager
 ) : ViewModel() {
+
+    /** Status sinkronisasi ke Firestore (aktif / pesan kesalahan). */
+    val syncStatus: StateFlow<CloudSyncManager.Status> = cloudSyncManager.status
 
     /** Akun Google, profil, dan pengaturan aplikasi. */
     val account = AccountController(appPreferences, googleAuthManager, viewModelScope)
@@ -798,7 +803,8 @@ class MainViewModel @Inject constructor(
             downloadManager: DownloadManager,
             relatedSongsRepository: RelatedSongsRepository,
             appPreferences: AppPreferences,
-            googleAuthManager: GoogleAuthManager
+            googleAuthManager: GoogleAuthManager,
+            cloudSyncManager: CloudSyncManager
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -809,7 +815,8 @@ class MainViewModel @Inject constructor(
                     downloadManager,
                     relatedSongsRepository,
                     appPreferences,
-                    googleAuthManager
+                    googleAuthManager,
+                    cloudSyncManager
                 ) as T
             }
         }

@@ -3,6 +3,7 @@ package com.example.planarm.di
 import android.content.Context
 import android.net.Uri
 import com.example.planarm.data.auth.GoogleAuthManager
+import com.example.planarm.data.cloud.CloudSyncManager
 import com.example.planarm.data.download.DownloadManager
 import com.example.planarm.data.preferences.AppPreferences
 import com.example.planarm.data.local.dao.LibraryDao
@@ -68,6 +69,16 @@ object NetworkModule {
     @Singleton
     fun provideAppPreferences(@ApplicationContext context: Context): AppPreferences {
         return AppPreferences(context)
+    }
+
+    @Provides
+    @Singleton
+    fun provideCloudSyncManager(
+        musicDao: MusicDao,
+        libraryDao: LibraryDao,
+        appPreferences: AppPreferences
+    ): CloudSyncManager {
+        return CloudSyncManager(musicDao, libraryDao, appPreferences)
     }
 
     @Provides
