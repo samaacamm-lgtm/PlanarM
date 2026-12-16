@@ -214,12 +214,18 @@ jobs:
           for line in log.splitlines():
               if ' SmokeTest' in line:
                   print(f"::notice title=SmokeTest::{esc(line[-900:])}")
-          if not log:
-              print("::warning::logcat kosong (emulator gagal start?)")
+          import os
+          if os.path.exists('gradle_failed.flag') or not log:
               try:
-                  tail = open('gradle-test.log', errors='ignore').read()[-2500:]
-                  print(f"::error title=Ekor log Gradle::{esc(tail)}")
+                  g = open('gradle-test.log', errors='ignore').read()
               except FileNotFoundError:
-                  pass
+                  g = ''
+              errs = [l for l in g.splitlines() if l.startswith('e: ')][:8]
+              if errs:
+                  print(f"::error title=Kompilasi tes gagal::{esc(chr(10).join(errs))}")
+              m = re.search(r'\* What went wrong:(.*?)\* Try:', g, flags=re.S)
+              if m:
+                  print(f"::error title=Gradle: What went wrong::{esc(m.group(1).strip()[:3000])}")
+              print(f"::error title=Ekor log Gradle::{esc(g[-2500:])}")
           PY
           [ -f gradle_failed.flag ] && { echo "Tes gagal" ; exit 1; } || true
