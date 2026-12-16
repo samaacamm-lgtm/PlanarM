@@ -33,7 +33,9 @@ class SyncEngine<T : Any>(
     /** null = penghapusan di cloud diabaikan (mis. riwayat yang hanya jendela terbaru). */
     private val removeLocal: (suspend (String) -> Unit)?,
     private val writeRemote: (String, Map<String, Any?>) -> Unit,
-    private val deleteRemote: (String) -> Unit
+    private val deleteRemote: (String) -> Unit,
+    /** Dipanggil kalau memproses satu item gagal; item lain tetap diproses. */
+    private val onItemError: (key: String, error: Throwable) -> Unit = { _, _ -> }
 ) {
     private val known = HashMap<String, String>()
 
@@ -43,36 +45,47 @@ class SyncEngine<T : Any>(
 
         for (change in changes) {
             val key = change.key
-            if (change.type == ChangeType.REMOVED) {
-                if (removeLocal != null && known.remove(key) != null) {
-                    removeLocal.invoke(key)
-                    localByKey.remove(key)
-                }
-                continue
+            try {
+                applyChange(change, localByKey)
+            } catch (e: java.util.concurrent.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onItemError(key, e)
+            }
+        }
+    }
+
+    private suspend fun applyChange(change: RemoteChange, localByKey: MutableMap<String, T>) {
+        val key = change.key
+        if (change.type == ChangeType.REMOVED) {
+            if (removeLocal != null && known.remove(key) != null) {
+                removeLocal.invoke(key)
+                localByKey.remove(key)
+            }
+            return
+        }
+
+        val remote = change.data?.let { fromData(key, it) } ?: return
+        val remoteFingerprint = fingerprint(remote)
+        if (known[key] == remoteFingerprint) return // pantulan tulisan sendiri
+
+        val mine = localByKey[key]
+        when {
+            mine == null -> {
+                known[key] = remoteFingerprint
+                applyRemote(remote)
+                localByKey[key] = remote
             }
 
-            val remote = change.data?.let { fromData(key, it) } ?: continue
-            val remoteFingerprint = fingerprint(remote)
-            if (known[key] == remoteFingerprint) continue // pantulan tulisan sendiri
+            fingerprint(mine) == remoteFingerprint -> known[key] = remoteFingerprint
 
-            val mine = localByKey[key]
-            when {
-                mine == null -> {
-                    known[key] = remoteFingerprint
-                    applyRemote(remote)
-                    localByKey[key] = remote
-                }
-
-                fingerprint(mine) == remoteFingerprint -> known[key] = remoteFingerprint
-
-                remoteWins(remote, mine) -> {
-                    known[key] = remoteFingerprint
-                    applyRemote(remote)
-                    localByKey[key] = remote
-                }
-
-                // Versi lokal menang: pushLocal() mengirimnya ke cloud.
+            remoteWins(remote, mine) -> {
+                known[key] = remoteFingerprint
+                applyRemote(remote)
+                localByKey[key] = remote
             }
+
+            // Versi lokal menang: pushLocal() mengirimnya ke cloud.
         }
     }
 
@@ -81,16 +94,25 @@ class SyncEngine<T : Any>(
         val byKey = local.associateBy(keyOf)
 
         for ((key, item) in byKey) {
-            val current = fingerprint(item)
-            if (known[key] != current) {
-                known[key] = current
-                writeRemote(key, toData(item))
+            try {
+                val current = fingerprint(item)
+                if (known[key] != current) {
+                    // known diisi dulu: item yang gagal terkirim tidak dicoba ulang terus-menerus
+                    known[key] = current
+                    writeRemote(key, toData(item))
+                }
+            } catch (e: Exception) {
+                onItemError(key, e)
             }
         }
         for (key in known.keys.toList()) {
             if (key !in byKey) {
                 known.remove(key)
-                deleteRemote(key)
+                try {
+                    deleteRemote(key)
+                } catch (e: Exception) {
+                    onItemError(key, e)
+                }
             }
         }
     }

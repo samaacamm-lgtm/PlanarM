@@ -3,6 +3,7 @@ package com.example.planarm.ui.screens
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -79,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.planarm.BuildConfig
+import com.example.planarm.CrashReporter
 import com.example.planarm.data.auth.SignInException
 import com.example.planarm.data.cloud.CloudSyncManager
 import com.example.planarm.data.preferences.AccountProfile
@@ -123,6 +126,8 @@ fun AccountScreen(
     val downloads by viewModel.library.downloads.collectAsState()
     val syncStatus by viewModel.syncStatus.collectAsState()
     var isSigningIn by remember { mutableStateOf(false) }
+    var crashReport by remember { mutableStateOf(CrashReporter.read(context)) }
+    var showCrashReport by remember { mutableStateOf(false) }
 
     val photoPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -181,8 +186,68 @@ fun AccountScreen(
         onRenameProfile = { name -> account.setDisplayName(name) },
         onAudioQualityChange = { account.setAudioQuality(it) },
         onGlassEffectChange = { account.setGlassEffect(it) },
-        onOpenDownloads = onOpenDownloads
+        onOpenDownloads = onOpenDownloads,
+        onShowCrashReport = if (crashReport != null) ({ showCrashReport = true }) else null
     )
+
+    val report = crashReport
+    if (showCrashReport && report != null) {
+        AlertDialog(
+            onDismissRequest = { showCrashReport = false },
+            containerColor = PlanarSurface,
+            title = {
+                Text(
+                    text = "Laporan crash terakhir",
+                    color = PlanarTextPrimary,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        text = report,
+                        color = PlanarTextSecondary,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, "Laporan crash PlanarM")
+                        putExtra(Intent.EXTRA_TEXT, report)
+                    }
+                    context.startActivity(
+                        Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }) {
+                    Text("Bagikan", color = PlanarAccent, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        CrashReporter.clear(context)
+                        crashReport = null
+                        showCrashReport = false
+                    }) {
+                        Text("Hapus", color = PlanarTextSecondary)
+                    }
+                    TextButton(onClick = { showCrashReport = false }) {
+                        Text("Tutup", color = PlanarTextSecondary)
+                    }
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -203,7 +268,8 @@ fun AccountScreenContent(
     onAudioQualityChange: (AudioQuality) -> Unit,
     onGlassEffectChange: (Boolean) -> Unit,
     onOpenDownloads: () -> Unit,
-    syncStatus: CloudSyncManager.Status = CloudSyncManager.Status()
+    syncStatus: CloudSyncManager.Status = CloudSyncManager.Status(),
+    onShowCrashReport: (() -> Unit)? = null
 ) {
     val hazeState = LocalHazeState.current
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -326,6 +392,17 @@ fun AccountScreenContent(
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.padding(top = 24.dp)
             )
+
+            if (onShowCrashReport != null) {
+                TextButton(onClick = onShowCrashReport) {
+                    Text(
+                        text = "Lihat laporan crash terakhir",
+                        color = SignOutRed,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
         }
     }
 

@@ -36,7 +36,7 @@ object CloudMappers {
     fun likedFromData(key: String, data: Map<String, Any?>): LikedSongEntity? {
         val title = data.text("title") ?: return null
         return LikedSongEntity(
-            id = key,
+            id = DocKeys.decode(key),
             title = title,
             artist = data.text("artist").orEmpty(),
             duration = data.text("duration").orEmpty(),
@@ -66,7 +66,7 @@ object CloudMappers {
     fun historyFromData(key: String, data: Map<String, Any?>): PlayHistoryEntity? {
         val title = data.text("title") ?: return null
         return PlayHistoryEntity(
-            id = key,
+            id = DocKeys.decode(key),
             title = title,
             artist = data.text("artist").orEmpty(),
             duration = data.text("duration").orEmpty(),

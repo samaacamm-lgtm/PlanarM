@@ -18,6 +18,7 @@ class PlanarMApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        CrashReporter.install(this)
         NewPipe.init(downloader)
         // Mulai mendengarkan status masuk: sinkron ke Firestore jalan selama ada akun
         cloudSync.start()

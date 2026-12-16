@@ -1,5 +1,6 @@
 package com.example.planarm.data.cloud
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
@@ -41,7 +42,8 @@ class KeyedCloudSync<T : Any>(
         applyRemote = applyRemote,
         removeLocal = removeLocal,
         writeRemote = { key, data -> remote.set(key, data) { onErrorHandler(it) } },
-        deleteRemote = { key -> remote.delete(key) { onErrorHandler(it) } }
+        deleteRemote = { key -> remote.delete(key) { onErrorHandler(it) } },
+        onItemError = { _, error -> onErrorHandler(error) }
     )
 
     fun start(scope: CoroutineScope, onSynced: () -> Unit, onError: (Throwable) -> Unit) {
@@ -51,20 +53,41 @@ class KeyedCloudSync<T : Any>(
         stopListening = remote.listen(
             onChanges = { changes ->
                 scope.launch {
-                    mutex.withLock {
-                        engine.onRemoteChanges(changes, readLocal())
-                        // Kalau versi lokal yang menang / data lokal baru, kirim ke cloud
-                        engine.pushLocal(readLocal())
-                        if (!observing) {
-                            observing = true
-                            observer = scope.launch {
-                                trigger.conflate().collect {
-                                    mutex.withLock { engine.pushLocal(readLocal()) }
+                    try {
+                        mutex.withLock {
+                            engine.onRemoteChanges(changes, readLocal())
+                            // Kalau versi lokal yang menang / data lokal baru, kirim ke cloud
+                            engine.pushLocal(readLocal())
+                            if (!observing) {
+                                observing = true
+                                observer = scope.launch {
+                                    try {
+                                        trigger.conflate().collect {
+                                            mutex.withLock {
+                                                try {
+                                                    engine.pushLocal(readLocal())
+                                                } catch (e: CancellationException) {
+                                                    throw e
+                                                } catch (e: Exception) {
+                                                    onErrorHandler(e)
+                                                }
+                                            }
+                                        }
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        onErrorHandler(e)
+                                    }
                                 }
                             }
                         }
+                        onSynced()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // Sinkron tidak boleh menjatuhkan aplikasi: laporkan saja
+                        onErrorHandler(e)
                     }
-                    onSynced()
                 }
             },
             onError = onError

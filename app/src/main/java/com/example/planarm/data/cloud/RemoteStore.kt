@@ -26,12 +26,22 @@ class FirestoreRemoteStore(
     private val query: Query = collection
 ) : RemoteStore {
 
+    // Firestore melempar IllegalArgumentException langsung (bukan lewat Task) untuk nama
+    // dokumen / data yang tidak sah, jadi dibungkus dan dilaporkan sebagai kegagalan biasa.
     override fun set(key: String, data: Map<String, Any?>, onFailure: (Throwable) -> Unit) {
-        collection.document(key).set(data).addOnFailureListener { onFailure(it) }
+        try {
+            collection.document(key).set(data).addOnFailureListener { onFailure(it) }
+        } catch (e: Exception) {
+            onFailure(e)
+        }
     }
 
     override fun delete(key: String, onFailure: (Throwable) -> Unit) {
-        collection.document(key).delete().addOnFailureListener { onFailure(it) }
+        try {
+            collection.document(key).delete().addOnFailureListener { onFailure(it) }
+        } catch (e: Exception) {
+            onFailure(e)
+        }
     }
 
     override fun listen(
@@ -41,22 +51,26 @@ class FirestoreRemoteStore(
         val registration = query.addSnapshotListener(
             Dispatchers.IO.asExecutor(),
             EventListener { snapshot, error ->
-                if (error != null) {
-                    onError(error)
-                } else if (snapshot != null) {
-                    onChanges(
-                        snapshot.documentChanges.map { change ->
-                            RemoteChange(
-                                key = change.document.id,
-                                type = when (change.type) {
-                                    DocumentChange.Type.ADDED -> ChangeType.ADDED
-                                    DocumentChange.Type.MODIFIED -> ChangeType.MODIFIED
-                                    DocumentChange.Type.REMOVED -> ChangeType.REMOVED
-                                },
-                                data = change.document.data
-                            )
-                        }
-                    )
+                try {
+                    if (error != null) {
+                        onError(error)
+                    } else if (snapshot != null) {
+                        onChanges(
+                            snapshot.documentChanges.map { change ->
+                                RemoteChange(
+                                    key = change.document.id,
+                                    type = when (change.type) {
+                                        DocumentChange.Type.ADDED -> ChangeType.ADDED
+                                        DocumentChange.Type.MODIFIED -> ChangeType.MODIFIED
+                                        DocumentChange.Type.REMOVED -> ChangeType.REMOVED
+                                    },
+                                    data = change.document.data
+                                )
+                            }
+                        )
+                    }
+                } catch (e: Exception) {
+                    onError(e)
                 }
             }
         )

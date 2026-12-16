@@ -7,9 +7,11 @@ import com.example.planarm.data.local.entity.PlayHistoryEntity
 import com.example.planarm.data.local.entity.PlaylistEntity
 import com.example.planarm.data.preferences.AppPreferences
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -35,7 +37,10 @@ class CloudSyncManager(
 ) {
     data class Status(val active: Boolean = false, val error: String? = null)
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // Pengaman terakhir: exception apa pun di coroutine sinkron hanya dilaporkan, tidak menutup aplikasi.
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, error -> reportError(error) }
+    )
     private val lock = Any()
     private val running = mutableListOf<KeyedCloudSync<*>>()
     private var generation = 0
@@ -48,8 +53,16 @@ class CloudSyncManager(
     fun start() {
         if (started) return
         started = true
-        FirebaseAuth.getInstance().addAuthStateListener { auth ->
-            onUserChanged(auth.currentUser?.uid)
+        try {
+            FirebaseAuth.getInstance().addAuthStateListener { auth ->
+                try {
+                    onUserChanged(auth.currentUser?.uid)
+                } catch (e: Exception) {
+                    reportError(e)
+                }
+            }
+        } catch (e: Exception) {
+            reportError(e)
         }
     }
 
@@ -76,7 +89,11 @@ class CloudSyncManager(
 
             synchronized(lock) {
                 if (myGeneration != generation) return@launch
-                startSyncers(uid)
+                try {
+                    startSyncers(uid)
+                } catch (e: Exception) {
+                    reportError(e)
+                }
             }
         }
     }
@@ -84,17 +101,29 @@ class CloudSyncManager(
     private fun startSyncers(uid: String) {
         val user = FirebaseFirestore.getInstance().collection("users").document(uid)
 
+        buildSyncers(user).forEach { sync ->
+            running += sync
+            sync.start(
+                scope = scope,
+                onSynced = { _status.update { it.copy(active = true, error = null) } },
+                onError = ::reportError
+            )
+        }
+    }
+
+    /** Tiga penyinkron (lagu disukai, riwayat, daftar putar) untuk satu dokumen pengguna. */
+    internal fun buildSyncers(user: DocumentReference): List<KeyedCloudSync<*>> {
         val likes = KeyedCloudSync<LikedSongEntity>(
             remote = FirestoreRemoteStore(user.collection("likedSongs")),
             trigger = musicDao.getLikedSongs(),
-            readLocal = { musicDao.getLikedSongsOnce() },
-            keyOf = { it.id },
+            readLocal = { musicDao.getLikedSongsOnce().filter { DocKeys.encode(it.id) != null } },
+            keyOf = { DocKeys.encode(it.id).orEmpty() },
             fingerprint = CloudMappers::likedFingerprint,
             toData = CloudMappers::likedToData,
             fromData = CloudMappers::likedFromData,
             remoteWins = { _, _ -> false },
             applyRemote = { musicDao.insertLikedSong(it) },
-            removeLocal = { musicDao.deleteLikedSong(it) }
+            removeLocal = { key -> musicDao.deleteLikedSong(DocKeys.decode(key)) }
         )
 
         // Riwayat: hanya 50 terbaru. Penghapusan di cloud diabaikan karena itu hanya jendela yang bergeser.
@@ -106,8 +135,8 @@ class CloudSyncManager(
                     .limit(HISTORY_LIMIT)
             ),
             trigger = musicDao.getRecentHistoryFlow(),
-            readLocal = { musicDao.getRecentHistoryOnce() },
-            keyOf = { it.id },
+            readLocal = { musicDao.getRecentHistoryOnce().filter { DocKeys.encode(it.id) != null } },
+            keyOf = { DocKeys.encode(it.id).orEmpty() },
             fingerprint = CloudMappers::historyFingerprint,
             toData = CloudMappers::historyToData,
             fromData = CloudMappers::historyFromData,
@@ -132,14 +161,7 @@ class CloudSyncManager(
             removeLocal = { key -> removeLocalPlaylist(key) }
         )
 
-        listOf(likes, history, playlists).forEach { sync ->
-            running += sync
-            sync.start(
-                scope = scope,
-                onSynced = { _status.update { it.copy(active = true, error = null) } },
-                onError = ::reportError
-            )
-        }
+        return listOf(likes, history, playlists)
     }
 
     private suspend fun readPlaylistSnapshots(): List<PlaylistSnapshot> {
