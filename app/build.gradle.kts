@@ -127,11 +127,12 @@ dependencies {
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.analytics)
     implementation(libs.firebase.auth)
-    // protolite-well-known-types berisi kelas yang sama dengan protobuf-javalite (dibawa NewPipeExtractor);
-    // dikeluarkan supaya tidak ada "Duplicate class com.google.protobuf.*".
-    implementation(libs.firebase.firestore) {
-        exclude(group = "com.google.firebase", module = "protolite-well-known-types")
-    }
+    implementation(libs.firebase.firestore)
+    // Firestore 25.1.1 membawa protolite-well-known-types 18.0.0 yang menyertakan DescriptorProtos dan
+    // bentrok dengan protobuf-javalite 4.x milik NewPipeExtractor ("Duplicate class"). Versi 19.0.0
+    // sudah membuang DescriptorProtos dan dibangun dengan Protobuf 4.36, tetapi tetap memuat
+    // com.google.type.LatLng dkk yang dibutuhkan Firestore. Jangan di-exclude: aplikasi akan crash.
+    implementation(libs.protolite.well.known.types)
 
     // Masuk dengan Google (Credential Manager)
     implementation(libs.androidx.credentials)
