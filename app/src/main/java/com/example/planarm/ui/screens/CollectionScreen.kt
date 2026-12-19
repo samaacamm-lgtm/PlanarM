@@ -58,12 +58,14 @@ import androidx.compose.ui.unit.sp
 import com.example.planarm.data.local.entity.SavedPlaylistEntity
 import com.example.planarm.data.local.entity.SubscribedArtistEntity
 import com.example.planarm.ui.library.PlaylistNameDialog
+import com.example.planarm.ui.library.SpotifyImportDialog
 import com.example.planarm.ui.library.SongLibraryMenuItems
 import com.example.planarm.ui.components.CoverPlaceholder
 import com.example.planarm.ui.components.GlassSurface
 import com.example.planarm.ui.data.DummyData
 import com.example.planarm.ui.data.DummySong
 import com.example.planarm.ui.main.MainViewModel
+import com.example.planarm.ui.main.SpotifyImportState
 import com.example.planarm.ui.theme.CoverPurple
 import com.example.planarm.ui.theme.LocalHazeState
 import com.example.planarm.ui.theme.PlanarAccent
@@ -114,6 +116,12 @@ fun CollectionScreen(
     val pendingDownloads by library.pendingDownloads.collectAsState()
     val recentlyAdded by library.recentlyAdded.collectAsState()
 
+    // Impor Spotify berjalan di ViewModel; kalau layar ini dibuka lagi saat impor masih berjalan
+    // atau baru selesai, dialognya langsung tampil kembali.
+    val spotifyImport = viewModel.spotifyImport
+    val spotifyState by spotifyImport.state.collectAsState()
+    var showSpotifyDialog by remember { mutableStateOf(spotifyImport.state.value !is SpotifyImportState.Idle) }
+
     val back = { onSectionChange(null) }
 
     when (section) {
@@ -132,6 +140,7 @@ fun CollectionScreen(
                 onSongClick = { song -> viewModel.playSong(song, recentlyAdded) },
                 onViewArtistClick = onOpenSongArtist,
                 onCreatePlaylistClick = { showCreateDialog = true },
+                onImportSpotifyClick = { showSpotifyDialog = true },
                 onCategoryClick = { onSectionChange(it) }
             )
 
@@ -159,7 +168,8 @@ fun CollectionScreen(
             onRename = { id, name -> library.renamePlaylist(id, name) },
             onDelete = { id -> library.deletePlaylist(id) },
             onOpenSaved = onOpenSavedPlaylist,
-            onRemoveSaved = { url -> library.removeSavedPlaylist(url) }
+            onRemoveSaved = { url -> library.removeSavedPlaylist(url) },
+            onImportSpotify = { showSpotifyDialog = true }
         )
 
         CollectionSection.ARTISTS -> ArtistsSection(
@@ -206,6 +216,24 @@ fun CollectionScreen(
             onOpenArtist = onOpenSongArtist
         )
     }
+
+    if (showSpotifyDialog) {
+        SpotifyImportDialog(
+            state = spotifyState,
+            onStart = { input -> spotifyImport.start(input) },
+            onCancel = { spotifyImport.cancel() },
+            onReset = { spotifyImport.reset() },
+            onClose = {
+                showSpotifyDialog = false
+                spotifyImport.reset()
+            },
+            onOpenPlaylist = { id ->
+                showSpotifyDialog = false
+                spotifyImport.reset()
+                onOpenLocalPlaylist(id)
+            }
+        )
+    }
 }
 
 @Composable
@@ -214,6 +242,7 @@ fun CollectionScreenContent(
     onSongClick: (DummySong) -> Unit,
     onViewArtistClick: (DummySong) -> Unit = {},
     onCreatePlaylistClick: () -> Unit = {},
+    onImportSpotifyClick: () -> Unit = {},
     onCategoryClick: (CollectionSection) -> Unit,
     counts: Map<CollectionSection, Int> = emptyMap()
 ) {
@@ -289,6 +318,13 @@ fun CollectionScreenContent(
                             onClick = {
                                 showTopMenu = false
                                 onCreatePlaylistClick()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Import dari Spotify", color = PlanarTextPrimary) },
+                            onClick = {
+                                showTopMenu = false
+                                onImportSpotifyClick()
                             }
                         )
                         DropdownMenuItem(

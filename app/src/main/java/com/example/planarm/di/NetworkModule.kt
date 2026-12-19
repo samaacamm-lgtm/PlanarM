@@ -13,6 +13,8 @@ import com.example.planarm.data.repository.LibraryRepository
 import com.example.planarm.data.repository.MusicRepository
 import com.example.planarm.data.repository.RelatedSongsRepository
 import com.example.planarm.data.repository.MusicRepositoryImpl
+import com.example.planarm.data.spotify.SpotifyEmbedSource
+import com.example.planarm.data.spotify.SpotifyPlaylistSource
 import com.example.planarm.player.AudioStreamResolver
 import com.example.planarm.player.AudioStreamResolverImpl
 import dagger.Module
@@ -37,6 +39,12 @@ object NetworkModule {
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .build()
+    }
+
+    @Provides
+    @Singleton
+    fun provideSpotifyPlaylistSource(okHttpClient: OkHttpClient): SpotifyPlaylistSource {
+        return SpotifyEmbedSource(okHttpClient)
     }
 
     @Provides
