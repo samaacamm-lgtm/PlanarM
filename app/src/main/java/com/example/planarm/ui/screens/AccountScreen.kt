@@ -4,12 +4,13 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
-import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -52,6 +53,7 @@ import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,11 +61,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -87,7 +88,6 @@ import com.example.planarm.data.cloud.CloudSyncManager
 import com.example.planarm.data.preferences.AccountProfile
 import com.example.planarm.data.preferences.AppSettings
 import com.example.planarm.data.preferences.AudioQuality
-import com.example.planarm.ui.components.DiagonalStripePattern
 import com.example.planarm.ui.components.GlassSurface
 import com.example.planarm.ui.library.ConfirmDialog
 import com.example.planarm.ui.library.PlaylistNameDialog
@@ -100,7 +100,10 @@ import com.example.planarm.ui.theme.PlanarMTheme
 import com.example.planarm.ui.theme.PlanarSurface
 import com.example.planarm.ui.theme.PlanarTextPrimary
 import com.example.planarm.ui.theme.PlanarTextSecondary
+import com.example.planarm.ui.util.AmbientColors
+import com.example.planarm.ui.util.extractAmbientColors
 import dev.chrisbanes.haze.hazeSource
+import java.io.File
 
 private val GoogleButtonText = Color(0xFF1F1F1F)
 private val GoogleButtonBorder = Color(0xFF747775)
@@ -129,6 +132,22 @@ fun AccountScreen(
     var crashReport by remember { mutableStateOf(CrashReporter.read(context)) }
     var showCrashReport by remember { mutableStateOf(false) }
 
+    // Gradasi latar mengikuti warna foto profil. Kuncinya memuat waktu ubah file, supaya
+    // foto baru yang disimpan di jalur yang sama tetap memicu pengambilan warna ulang.
+    val photoModel = profile?.photoModel
+    val photoKey = when (photoModel) {
+        is File -> "${photoModel.path}:${photoModel.lastModified()}"
+        else -> photoModel?.toString()
+    }
+    var ambientColors by remember { mutableStateOf(AmbientColors.Neutral) }
+    LaunchedEffect(photoKey) {
+        ambientColors = if (photoModel == null) {
+            AmbientColors.Accent
+        } else {
+            extractAmbientColors(context, photoModel) ?: AmbientColors.Accent
+        }
+    }
+
     val photoPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
@@ -149,6 +168,7 @@ fun AccountScreen(
         isGoogleConfigured = account.isGoogleConfigured,
         syncStatus = syncStatus,
         versionName = BuildConfig.VERSION_NAME,
+        ambientColors = ambientColors,
         onClose = onClose,
         onSignIn = {
             val activity = context.findActivity()
@@ -269,6 +289,7 @@ fun AccountScreenContent(
     onGlassEffectChange: (Boolean) -> Unit,
     onOpenDownloads: () -> Unit,
     syncStatus: CloudSyncManager.Status = CloudSyncManager.Status(),
+    ambientColors: AmbientColors = AmbientColors.Accent,
     onShowCrashReport: (() -> Unit)? = null
 ) {
     val hazeState = LocalHazeState.current
@@ -282,13 +303,13 @@ fun AccountScreenContent(
             .fillMaxSize()
             .background(PlanarBackground)
     ) {
-        // Latar belang oranye yang diburamkan; kartu kaca di atasnya ikut memburamkan latar ini.
+        // Latar gradasi yang mengikuti warna foto profil; kartu kaca di atasnya ikut memburamkan latar ini.
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .then(if (hazeState != null) Modifier.hazeSource(hazeState) else Modifier)
         ) {
-            AccountBackdrop()
+            AccountBackdrop(ambientColors)
         }
 
         Column(
@@ -445,18 +466,43 @@ fun AccountScreenContent(
     }
 }
 
+/**
+ * Gradasi latar yang mengikuti warna foto profil. Memenuhi seluruh lebar dan tinggi layar
+ * (tanpa offset dan tanpa tepi keras, jadi tidak ada lagi sisa kosong di salah satu sisi),
+ * dengan cahaya lembut tepat di tengah layar di belakang foto.
+ */
 @Composable
-private fun AccountBackdrop() {
-    val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+private fun AccountBackdrop(colors: AmbientColors) {
+    val primary by animateColorAsState(
+        targetValue = colors.primary,
+        animationSpec = tween(durationMillis = 600),
+        label = "AccountAmbientPrimary"
+    )
+    val secondary by animateColorAsState(
+        targetValue = colors.secondary,
+        animationSpec = tween(durationMillis = 600),
+        label = "AccountAmbientSecondary"
+    )
     Box(
         modifier = Modifier
-            .offset(x = (-30).dp, y = 40.dp)
-            .size(width = 450.dp, height = 300.dp)
-            .then(if (canBlur) Modifier.blur(80.dp) else Modifier)
-            .alpha(if (canBlur) 0.35f else 0.18f)
-    ) {
-        DiagonalStripePattern(baseColor = PlanarAccent)
-    }
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    0f to primary.copy(alpha = 0.62f),
+                    0.35f to secondary.copy(alpha = 0.30f),
+                    0.70f to secondary.copy(alpha = 0f)
+                )
+            )
+            .drawBehind {
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(primary.copy(alpha = 0.34f), primary.copy(alpha = 0f)),
+                        center = Offset(size.width / 2f, 165.dp.toPx()),
+                        radius = size.width * 0.75f
+                    )
+                )
+            }
+    )
 }
 
 @Composable
