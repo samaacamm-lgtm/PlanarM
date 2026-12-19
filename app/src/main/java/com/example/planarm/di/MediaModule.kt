@@ -14,6 +14,8 @@ import com.example.planarm.data.repository.MusicRepository
 import com.example.planarm.data.repository.RelatedSongsRepository
 import com.example.planarm.player.AudioStreamResolver
 import com.example.planarm.player.MusicPlayerManager
+import com.example.planarm.player.PlanarLoadErrorHandlingPolicy
+import com.example.planarm.player.ResolvedUrlCache
 import com.example.planarm.player.SONG_URI_SCHEME
 import dagger.Module
 import dagger.Provides
@@ -22,14 +24,16 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.runBlocking
 import java.io.IOException
-import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Singleton
 
 @Module
 @InstallIn(SingletonComponent::class)
 object MediaModule {
 
-    private const val RESOLVED_URL_TTL_MS = 15 * 60 * 1000L
+    /** Dipakai bersama oleh data source (mengisi) dan pemutar (membuang entri lagu yang gagal). */
+    @Provides
+    @Singleton
+    fun provideResolvedUrlCache(): ResolvedUrlCache = ResolvedUrlCache()
 
     @Provides
     @Singleton
@@ -53,23 +57,17 @@ object MediaModule {
         @ApplicationContext context: Context,
         audioAttributes: AudioAttributes,
         audioStreamResolver: AudioStreamResolver,
-        appPreferences: AppPreferences
+        appPreferences: AppPreferences,
+        resolvedUrls: ResolvedUrlCache
     ): ExoPlayer {
-        // URL hasil resolusi disimpan sebentar: seek memicu pembukaan ulang data source, dan
-        // memanggil NewPipe lagi tiap seek akan terasa lambat.
-        val resolvedUrls = ConcurrentHashMap<String, Pair<String, Long>>()
-
         val resolver = ResolvingDataSource.Resolver { dataSpec ->
             val uri = dataSpec.uri
             if (uri.scheme == SONG_URI_SCHEME) {
                 val songId = uri.lastPathSegment.orEmpty()
-                val now = System.currentTimeMillis()
-                // Kualitas ikut jadi kunci cache: ganti kualitas langsung berlaku di lagu berikutnya
-                val cacheKey = "$songId|${appPreferences.settings.value.audioQuality}"
-                val cached = resolvedUrls[cacheKey]?.takeIf { now - it.second < RESOLVED_URL_TTL_MS }
-                val url = cached?.first ?: try {
+                val quality = appPreferences.settings.value.audioQuality
+                val url = resolvedUrls.get(songId, quality) ?: try {
                     runBlocking { audioStreamResolver.getAudioUrl(songId) }
-                        .also { resolvedUrls[cacheKey] = it to now }
+                        .also { resolvedUrls.put(songId, quality, it) }
                 } catch (e: IOException) {
                     throw e
                 } catch (e: Exception) {
@@ -83,7 +81,10 @@ object MediaModule {
         val dataSourceFactory = ResolvingDataSource.Factory(DefaultDataSource.Factory(context), resolver)
 
         return ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(dataSourceFactory)
+                    .setLoadErrorHandlingPolicy(PlanarLoadErrorHandlingPolicy())
+            )
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
@@ -95,11 +96,13 @@ object MediaModule {
         @ApplicationContext context: Context,
         player: ExoPlayer,
         relatedSongsRepository: RelatedSongsRepository,
-        musicRepository: MusicRepository
+        musicRepository: MusicRepository,
+        resolvedUrls: ResolvedUrlCache
     ): MusicPlayerManager {
         return MusicPlayerManager(
             context = context,
             player = player,
+            resolvedUrls = resolvedUrls,
             relatedSongsProvider = relatedSongsRepository,
             historyRecorder = { song -> musicRepository.addPlayHistory(song) }
         )
