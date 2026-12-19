@@ -49,6 +49,7 @@ data class PlaybackState(
 class MusicPlayerManager(
     private val context: Context,
     private val player: ExoPlayer,
+    private val resolvedUrls: ResolvedUrlCache = ResolvedUrlCache(),
     private val relatedSongsProvider: RelatedSongsProvider = RelatedSongsProvider { emptyList() },
     private val historyRecorder: suspend (DummySong) -> Unit = {}
 ) {
@@ -68,6 +69,9 @@ class MusicPlayerManager(
     /** Percobaan ulang berturut-turut di lagu yang sama saat sinyal jelek (tanpa melompat). */
     private var transientRetries = 0
     private var retryJob: Job? = null
+
+    /** Lagu yang sudah diberi kesempatan kedua dengan URL baru setelah error yang tampak permanen. */
+    private var freshRetrySongId: String? = null
 
     // Controller hanya menjaga MusicService tetap terhubung (supaya notifikasi media tampil).
     // Semua perintah dikirim langsung ke ExoPlayer yang sama agar urutannya pasti dan state
@@ -99,6 +103,7 @@ class MusicPlayerManager(
                 if (isPlaying) {
                     consecutiveErrors = 0
                     transientRetries = 0
+                    freshRetrySongId = null
                     startProgressTracker()
                 } else {
                     stopProgressTracker()
@@ -140,20 +145,38 @@ class MusicPlayerManager(
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                val songId = player.currentMediaItem?.mediaId
+                // URL lama bisa saja sudah tidak berlaku (mis. sinyal berpindah dari Wi-Fi ke data):
+                // percobaan berikutnya untuk lagu ini wajib mencari URL baru.
+                songId?.let { resolvedUrls.invalidate(it) }
+
                 if (PlaybackErrorPolicy.classify(error) == PlaybackFailure.TRANSIENT) {
                     handleNetworkError()
                     return
                 }
+
+                // Tampak permanen, tapi sering ternyata cuma URL basi atau gangguan sesaat. Beri
+                // satu kesempatan lagi dengan URL baru sebelum menyerah pada lagu ini.
+                if (songId != null && freshRetrySongId != songId) {
+                    freshRetrySongId = songId
+                    _playbackState.update { it.copy(isLoading = true, isPlaying = false, error = null) }
+                    scheduleRetry(songId, FRESH_RETRY_DELAY_MS)
+                    return
+                }
+
                 _playbackState.update {
                     it.copy(isLoading = false, isPlaying = false, error = error.localizedMessage)
                 }
+                val reason = PlaybackErrorPolicy.describe(error)
                 // Lagu ini memang tidak bisa diputar -> lompat ke lagu berikutnya (maksimal 3x berturut-turut).
                 if (player.hasNextMediaItem() && consecutiveErrors < MAX_CONSECUTIVE_ERRORS) {
                     consecutiveErrors++
-                    showMessage(MSG_SKIPPED)
+                    showMessage("Lagu dilewati ($reason)")
                     player.seekToNextMediaItem()
                     player.prepare()
                     player.play()
+                } else {
+                    showMessage("Lagu tidak bisa diputar ($reason)")
                 }
             }
         })
@@ -178,10 +201,14 @@ class MusicPlayerManager(
         val songId = player.currentMediaItem?.mediaId
         val delayMs = PlaybackErrorPolicy.retryDelayMs(transientRetries)
         _playbackState.update { it.copy(isLoading = true, isPlaying = false, error = MSG_RETRYING) }
+        scheduleRetry(songId, delayMs)
+    }
+
+    /** Memuat ulang lagu [songId] setelah [delayMs], kecuali pengguna sudah pindah lagu atau mengetuk putar. */
+    private fun scheduleRetry(songId: String?, delayMs: Long) {
         retryJob?.cancel()
         retryJob = scope.launch {
             delay(delayMs)
-            // Lewati kalau pengguna sudah pindah lagu atau mengetuk putar lebih dulu.
             if (player.playbackState == Player.STATE_IDLE && player.currentMediaItem?.mediaId == songId) {
                 player.prepare()
                 player.play()
@@ -195,6 +222,7 @@ class MusicPlayerManager(
             retryJob?.cancel()
             retryJob = null
             transientRetries = 0
+            freshRetrySongId = null
             _playbackState.update { it.copy(isLoading = true, error = null) }
             player.prepare()
         }
@@ -219,6 +247,7 @@ class MusicPlayerManager(
         retryJob?.cancel()
         retryJob = null
         transientRetries = 0
+        freshRetrySongId = null
 
         val current = _playbackState.value
         autoplayMode = when {
@@ -447,6 +476,6 @@ class MusicPlayerManager(
         const val MAX_CONSECUTIVE_ERRORS = 3
         const val MSG_RETRYING = "Sinyal lemah, mencoba lagi…"
         const val MSG_GAVE_UP = "Sinyal lemah. Ketuk putar untuk mencoba lagi."
-        const val MSG_SKIPPED = "Lagu ini tidak bisa diputar, lanjut ke lagu berikutnya"
+        const val FRESH_RETRY_DELAY_MS = 1_000L
     }
 }

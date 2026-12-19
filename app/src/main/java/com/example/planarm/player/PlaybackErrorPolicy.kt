@@ -51,6 +51,17 @@ object PlaybackErrorPolicy {
         }
     }
 
+    /** Alasan singkat untuk ditampilkan ke pengguna, mis. "HTTP 403", supaya mudah dilaporkan. */
+    fun describe(error: PlaybackException): String {
+        val unplayable = error.findCause<UnplayableSongException>()
+        val httpStatus = error.findCause<HttpDataSource.InvalidResponseCodeException>()?.responseCode
+        return when {
+            unplayable != null -> unplayable.cause?.javaClass?.simpleName ?: "tanpa stream audio"
+            httpStatus != null -> "HTTP $httpStatus"
+            else -> error.errorCodeName
+        }
+    }
+
     /** Jeda sebelum percobaan ke-[attempt] (mulai dari 1): 2 dtk, 4 dtk, lalu maksimal 8 dtk. */
     fun retryDelayMs(attempt: Int): Long {
         val shift = (attempt - 1).coerceIn(0, 10)

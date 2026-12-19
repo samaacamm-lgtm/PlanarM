@@ -50,6 +50,9 @@ class AudioStreamResolverImpl(
                 val streamInfo = try {
                     StreamInfo.getInfo(ServiceList.YouTube, url)
                 } catch (e: ContentNotAvailableException) {
+                    // "Sign in to confirm you're not a bot" muncul karena permintaan terlalu rapat,
+                    // bukan karena lagunya bermasalah: biarkan lolos sebagai gangguan sementara.
+                    if (e.looksLikeBotCheck()) throw e
                     throw UnplayableSongException("Lagu tidak tersedia: ${e.message}", e)
                 }
                 val chosen = AudioQualitySelector.select(
@@ -60,6 +63,13 @@ class AudioStreamResolverImpl(
                     ?: throw UnplayableSongException("Stream audio tidak ditemukan untuk $videoId")
             }
         }
+    }
+
+    private fun Throwable.looksLikeBotCheck(): Boolean {
+        val text = message.orEmpty()
+        return javaClass.simpleName.contains("NotBot", ignoreCase = true) ||
+            text.contains("not a bot", ignoreCase = true) ||
+            text.contains("not a robot", ignoreCase = true)
     }
 
     companion object {
