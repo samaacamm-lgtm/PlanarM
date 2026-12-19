@@ -154,7 +154,7 @@ class MusicPlayerManager(
                 if (PlaybackErrorPolicy.httpStatus(error) == 403) NewPipeCaches.reset()
 
                 if (PlaybackErrorPolicy.classify(error) == PlaybackFailure.TRANSIENT) {
-                    handleNetworkError()
+                    handleNetworkError(blocked = PlaybackErrorPolicy.isBlocked(error))
                     return
                 }
 
@@ -192,20 +192,32 @@ class MusicPlayerManager(
      * panjang, jangan melompat ke lagu lain. Setelah beberapa kali gagal pemutar berhenti di lagu
      * ini; ketuk putar untuk mencoba lagi.
      */
-    private fun handleNetworkError() {
-        if (transientRetries >= PlaybackErrorPolicy.MAX_TRANSIENT_RETRIES) {
+    private fun handleNetworkError(blocked: Boolean) {
+        val maxRetries = if (blocked) {
+            PlaybackErrorPolicy.MAX_BLOCKED_RETRIES
+        } else {
+            PlaybackErrorPolicy.MAX_TRANSIENT_RETRIES
+        }
+        val retryingMessage = if (blocked) MSG_BLOCKED_RETRYING else MSG_RETRYING
+        val gaveUpMessage = if (blocked) MSG_BLOCKED_GAVE_UP else MSG_GAVE_UP
+
+        if (transientRetries >= maxRetries) {
             transientRetries = 0
             retryJob = null
             player.pause()
-            _playbackState.update { it.copy(isLoading = false, isPlaying = false, error = MSG_GAVE_UP) }
-            showMessage(MSG_GAVE_UP)
+            _playbackState.update { it.copy(isLoading = false, isPlaying = false, error = gaveUpMessage) }
+            showMessage(gaveUpMessage, long = blocked)
             return
         }
         transientRetries++
-        if (transientRetries == 1) showMessage(MSG_RETRYING)
+        if (transientRetries == 1) showMessage(retryingMessage)
         val songId = player.currentMediaItem?.mediaId
-        val delayMs = PlaybackErrorPolicy.retryDelayMs(transientRetries)
-        _playbackState.update { it.copy(isLoading = true, isPlaying = false, error = MSG_RETRYING) }
+        val delayMs = if (blocked) {
+            PlaybackErrorPolicy.blockedRetryDelayMs(transientRetries)
+        } else {
+            PlaybackErrorPolicy.retryDelayMs(transientRetries)
+        }
+        _playbackState.update { it.copy(isLoading = true, isPlaying = false, error = retryingMessage) }
         scheduleRetry(songId, delayMs)
     }
 
@@ -233,8 +245,9 @@ class MusicPlayerManager(
         }
     }
 
-    private fun showMessage(text: String) {
-        scope.launch { Toast.makeText(context, text, Toast.LENGTH_SHORT).show() }
+    private fun showMessage(text: String, long: Boolean = false) {
+        val duration = if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
+        scope.launch { Toast.makeText(context, text, duration).show() }
     }
 
     /**
@@ -481,6 +494,10 @@ class MusicPlayerManager(
         const val MAX_CONSECUTIVE_ERRORS = 3
         const val MSG_RETRYING = "Sinyal lemah, mencoba lagi…"
         const val MSG_GAVE_UP = "Sinyal lemah. Ketuk putar untuk mencoba lagi."
+        const val MSG_BLOCKED_RETRYING = "YouTube menahan akses sementara, mencoba lagi…"
+        const val MSG_BLOCKED_GAVE_UP =
+            "YouTube sedang memblokir akses dari jaringan ini. Coba ganti jaringan " +
+                "(Wi-Fi atau data seluler) atau tunggu beberapa menit, lalu ketuk putar."
         const val FRESH_RETRY_DELAY_MS = 1_000L
     }
 }

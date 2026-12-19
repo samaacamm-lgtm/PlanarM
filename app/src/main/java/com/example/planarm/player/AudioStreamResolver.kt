@@ -6,6 +6,7 @@ import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
 import org.schabi.newpipe.extractor.exceptions.ExtractionException
+import org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException
 import org.schabi.newpipe.extractor.stream.StreamInfo
 
 /**
@@ -13,6 +14,14 @@ import org.schabi.newpipe.extractor.stream.StreamInfo
  * audio). Beda dengan sinyal jelek: pemutar melewatinya, bukan mencoba lagi.
  */
 class UnplayableSongException(message: String, cause: Throwable? = null) :
+    java.io.IOException(message, cause)
+
+/**
+ * YouTube menahan akses anonim dari jaringan/IP ini untuk sementara ("Sign in to confirm you're
+ * not a bot"). Bukan salah lagunya: lagu berikutnya pun akan gagal, jadi pemutar tidak
+ * melewatinya, hanya mencoba lagi dengan jeda lalu memberi tahu pengguna.
+ */
+class YoutubeBlockedException(message: String, cause: Throwable? = null) :
     java.io.IOException(message, cause)
 
 interface AudioStreamResolver {
@@ -94,23 +103,17 @@ class AudioStreamResolverImpl(
     private fun resolveUrl(url: String): String? {
         val streamInfo = try {
             StreamInfo.getInfo(ServiceList.YouTube, url)
+        } catch (e: SignInConfirmNotBotException) {
+            // Turunan ParsingException (bukan ContentNotAvailableException). Membersihkan cache
+            // NewPipe tidak menolong, karena yang menahan adalah YouTube, bukan data yang basi.
+            throw YoutubeBlockedException("YouTube menahan akses dari jaringan ini untuk sementara", e)
         } catch (e: ContentNotAvailableException) {
-            // "Sign in to confirm you're not a bot" muncul karena permintaan terlalu rapat,
-            // bukan karena lagunya bermasalah: biarkan lolos sebagai gangguan sementara.
-            if (e.looksLikeBotCheck()) throw e
             throw UnplayableSongException("Lagu tidak tersedia: ${e.message}", e)
         }
         return AudioQualitySelector.select(
             streamInfo.audioStreams.filter { !it.content.isNullOrBlank() },
             qualityProvider()
         ) { it.averageBitrate }?.content
-    }
-
-    private fun Throwable.looksLikeBotCheck(): Boolean {
-        val text = message.orEmpty()
-        return javaClass.simpleName.contains("NotBot", ignoreCase = true) ||
-            text.contains("not a bot", ignoreCase = true) ||
-            text.contains("not a robot", ignoreCase = true)
     }
 
     companion object {
