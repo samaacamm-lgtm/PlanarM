@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
@@ -352,7 +353,8 @@ internal fun PlaylistsSection(
     onRename: (Long, String) -> Unit,
     onDelete: (Long) -> Unit,
     onOpenSaved: (SavedPlaylistEntity) -> Unit,
-    onRemoveSaved: (String) -> Unit
+    onRemoveSaved: (String) -> Unit,
+    onImportSpotify: () -> Unit = {}
 ) {
     var showCreate by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<PlaylistSummary?>(null) }
@@ -362,12 +364,13 @@ internal fun PlaylistsSection(
         title = "Daftar Putar",
         onBack = onBack,
         actions = {
+            GlassIconAction(Icons.Default.Link, "Import dari Spotify") { onImportSpotify() }
             GlassIconAction(Icons.Default.Add, "Buat daftar putar") { showCreate = true }
         }
     ) {
         if (playlists.isEmpty() && savedPlaylists.isEmpty()) {
             item(key = "empty") {
-                EmptyHint("Belum ada daftar putar. Ketuk + di kanan atas untuk membuatnya, lalu tambahkan lagu dari menu titik tiga.")
+                EmptyHint("Belum ada daftar putar. Ketuk + di kanan atas untuk membuatnya, lalu tambahkan lagu dari menu titik tiga. Atau ketuk ikon tautan untuk mengimpor playlist dari Spotify.")
             }
         }
 

@@ -18,6 +18,8 @@ import com.example.planarm.data.model.isAlbumPlaylistUrl
 import com.example.planarm.data.repository.LibraryRepository
 import com.example.planarm.data.repository.MusicRepository
 import com.example.planarm.data.repository.RelatedSongsRepository
+import com.example.planarm.data.spotify.SpotifyImporter
+import com.example.planarm.data.spotify.SpotifyPlaylistSource
 import com.example.planarm.recommendation.RecommendationEngine
 import com.example.planarm.recommendation.TasteProfile
 import com.example.planarm.player.MusicPlayerManager
@@ -61,7 +63,8 @@ class MainViewModel @Inject constructor(
     relatedSongsRepository: RelatedSongsRepository,
     appPreferences: AppPreferences,
     googleAuthManager: GoogleAuthManager,
-    cloudSyncManager: CloudSyncManager
+    cloudSyncManager: CloudSyncManager,
+    spotifySource: SpotifyPlaylistSource
 ) : ViewModel() {
 
     /** Status sinkronisasi ke Firestore (aktif / pesan kesalahan). */
@@ -75,6 +78,20 @@ class MainViewModel @Inject constructor(
         repository = libraryRepository,
         likedSongEntities = repository.getLikedSongs(),
         downloadManager = downloadManager,
+        scope = viewModelScope
+    )
+
+    /**
+     * Impor playlist Spotify. Pencarian memakai [repository] (searchMusic) dan penyimpanan memakai
+     * [libraryRepository], yaitu fungsi yang sama dengan yang dipakai layar Cari dan Koleksi.
+     */
+    val spotifyImport = SpotifyImportController(
+        importer = SpotifyImporter(
+            source = spotifySource,
+            searchSongs = { query -> repository.searchMusic(query) },
+            createPlaylist = { name -> libraryRepository.createPlaylist(name) },
+            addSong = { playlistId, song -> libraryRepository.addSongToPlaylist(playlistId, song) }
+        ),
         scope = viewModelScope
     )
 
@@ -804,7 +821,8 @@ class MainViewModel @Inject constructor(
             relatedSongsRepository: RelatedSongsRepository,
             appPreferences: AppPreferences,
             googleAuthManager: GoogleAuthManager,
-            cloudSyncManager: CloudSyncManager
+            cloudSyncManager: CloudSyncManager,
+            spotifySource: SpotifyPlaylistSource
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -816,7 +834,8 @@ class MainViewModel @Inject constructor(
                     relatedSongsRepository,
                     appPreferences,
                     googleAuthManager,
-                    cloudSyncManager
+                    cloudSyncManager,
+                    spotifySource
                 ) as T
             }
         }
