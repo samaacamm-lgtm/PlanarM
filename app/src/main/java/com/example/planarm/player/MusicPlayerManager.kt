@@ -3,6 +3,7 @@ package com.example.planarm.player
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -64,6 +65,10 @@ class MusicPlayerManager(
 
     private var consecutiveErrors = 0
 
+    /** Percobaan ulang berturut-turut di lagu yang sama saat sinyal jelek (tanpa melompat). */
+    private var transientRetries = 0
+    private var retryJob: Job? = null
+
     // Controller hanya menjaga MusicService tetap terhubung (supaya notifikasi media tampil).
     // Semua perintah dikirim langsung ke ExoPlayer yang sama agar urutannya pasti dan state
     // (mis. hasNextMediaItem setelah addMediaItems) langsung benar, tanpa menunggu IPC.
@@ -93,6 +98,7 @@ class MusicPlayerManager(
                 _playbackState.update { it.copy(isPlaying = isPlaying) }
                 if (isPlaying) {
                     consecutiveErrors = 0
+                    transientRetries = 0
                     startProgressTracker()
                 } else {
                     stopProgressTracker()
@@ -110,13 +116,16 @@ class MusicPlayerManager(
                         stopProgressTracker()
                         onPlaylistEnded()
                     }
-                    Player.STATE_IDLE -> _playbackState.update { it.copy(isLoading = false) }
+                    Player.STATE_IDLE -> if (retryJob?.isActive != true) {
+                        _playbackState.update { it.copy(isLoading = false) }
+                    }
                 }
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 // Penggantian playlist oleh playSong() dicatat di playSong() sendiri.
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) return
+                ensurePrepared()
                 val id = mediaItem?.mediaId ?: return
                 val song = _playbackState.value.queue.firstOrNull { it.id == id } ?: return
                 _playbackState.update {
@@ -131,18 +140,68 @@ class MusicPlayerManager(
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                if (PlaybackErrorPolicy.classify(error) == PlaybackFailure.TRANSIENT) {
+                    handleNetworkError()
+                    return
+                }
                 _playbackState.update {
                     it.copy(isLoading = false, isPlaying = false, error = error.localizedMessage)
                 }
-                // Lagu ini gagal dimuat -> lompat ke lagu berikutnya (maksimal 3x berturut-turut).
+                // Lagu ini memang tidak bisa diputar -> lompat ke lagu berikutnya (maksimal 3x berturut-turut).
                 if (player.hasNextMediaItem() && consecutiveErrors < MAX_CONSECUTIVE_ERRORS) {
                     consecutiveErrors++
+                    showMessage(MSG_SKIPPED)
                     player.seekToNextMediaItem()
                     player.prepare()
                     player.play()
                 }
             }
         })
+    }
+
+    /**
+     * Sinyal jelek, timeout, atau offline: tetap di lagu ini dan coba lagi dengan jeda yang makin
+     * panjang, jangan melompat ke lagu lain. Setelah beberapa kali gagal pemutar berhenti di lagu
+     * ini; ketuk putar untuk mencoba lagi.
+     */
+    private fun handleNetworkError() {
+        if (transientRetries >= PlaybackErrorPolicy.MAX_TRANSIENT_RETRIES) {
+            transientRetries = 0
+            retryJob = null
+            player.pause()
+            _playbackState.update { it.copy(isLoading = false, isPlaying = false, error = MSG_GAVE_UP) }
+            showMessage(MSG_GAVE_UP)
+            return
+        }
+        transientRetries++
+        if (transientRetries == 1) showMessage(MSG_RETRYING)
+        val songId = player.currentMediaItem?.mediaId
+        val delayMs = PlaybackErrorPolicy.retryDelayMs(transientRetries)
+        _playbackState.update { it.copy(isLoading = true, isPlaying = false, error = MSG_RETRYING) }
+        retryJob?.cancel()
+        retryJob = scope.launch {
+            delay(delayMs)
+            // Lewati kalau pengguna sudah pindah lagu atau mengetuk putar lebih dulu.
+            if (player.playbackState == Player.STATE_IDLE && player.currentMediaItem?.mediaId == songId) {
+                player.prepare()
+                player.play()
+            }
+        }
+    }
+
+    /** Setelah error, ExoPlayer berhenti di STATE_IDLE: play() saja tidak memuat ulang, perlu prepare(). */
+    private fun ensurePrepared() {
+        if (player.playbackState == Player.STATE_IDLE && player.mediaItemCount > 0) {
+            retryJob?.cancel()
+            retryJob = null
+            transientRetries = 0
+            _playbackState.update { it.copy(isLoading = true, error = null) }
+            player.prepare()
+        }
+    }
+
+    private fun showMessage(text: String) {
+        scope.launch { Toast.makeText(context, text, Toast.LENGTH_SHORT).show() }
     }
 
     /**
@@ -157,6 +216,9 @@ class MusicPlayerManager(
     ) {
         prefetchJob?.cancel()
         autoplayJob?.cancel()
+        retryJob?.cancel()
+        retryJob = null
+        transientRetries = 0
 
         val current = _playbackState.value
         autoplayMode = when {
@@ -210,6 +272,7 @@ class MusicPlayerManager(
             activePlayer.pause()
         } else if (activePlayer.mediaItemCount > 0) {
             if (activePlayer.playbackState == Player.STATE_ENDED) activePlayer.seekTo(0)
+            ensurePrepared()
             activePlayer.play()
         } else if (currentSong != null) {
             playSong(currentSong)
@@ -225,6 +288,7 @@ class MusicPlayerManager(
         val target = activePlayer
         val state = _playbackState.value
         val currentSong = state.currentSong ?: return
+        ensurePrepared()
         when {
             target.hasNextMediaItem() -> {
                 target.seekToNextMediaItem()
@@ -244,6 +308,7 @@ class MusicPlayerManager(
     fun skipPrevious() {
         val target = activePlayer
         if (_playbackState.value.currentSong == null) return
+        ensurePrepared()
         // Lebih dari 3 detik berjalan -> ulang dari awal, selain itu lagu sebelumnya
         target.seekToPrevious()
         target.play()
@@ -380,5 +445,8 @@ class MusicPlayerManager(
         const val AUTOPLAY_BATCH = 10
         const val RECENT_MEMORY = 40
         const val MAX_CONSECUTIVE_ERRORS = 3
+        const val MSG_RETRYING = "Sinyal lemah, mencoba lagi…"
+        const val MSG_GAVE_UP = "Sinyal lemah. Ketuk putar untuk mencoba lagi."
+        const val MSG_SKIPPED = "Lagu ini tidak bisa diputar, lanjut ke lagu berikutnya"
     }
 }

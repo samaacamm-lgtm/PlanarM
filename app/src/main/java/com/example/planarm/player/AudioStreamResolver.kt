@@ -4,7 +4,15 @@ import com.example.planarm.data.preferences.AudioQuality
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
 import org.schabi.newpipe.extractor.stream.StreamInfo
+
+/**
+ * Lagu ini sendiri yang tidak bisa diputar (dihapus, privat, dibatasi umur atau wilayah, tanpa
+ * audio). Beda dengan sinyal jelek: pemutar melewatinya, bukan mencoba lagi.
+ */
+class UnplayableSongException(message: String, cause: Throwable? = null) :
+    java.io.IOException(message, cause)
 
 interface AudioStreamResolver {
     suspend fun getAudioUrl(videoId: String): String
@@ -36,15 +44,20 @@ class AudioStreamResolverImpl(
                 } else {
                     "https://www.youtube.com/watch?v=$videoId"
                 }
-                // Kalau gagal dilempar sebagai exception: pemutar melaporkan error dan melompat ke
-                // lagu berikutnya, bukan memutar lagu contoh yang tidak ada hubungannya.
-                val streamInfo = StreamInfo.getInfo(ServiceList.YouTube, url)
+                // Kalau gagal dilempar sebagai exception, bukan memutar lagu contoh yang tidak ada
+                // hubungannya. Lagu yang tidak tersedia ditandai UnplayableSongException (dilewati);
+                // gangguan jaringan dibiarkan sebagai IOException biasa (dicoba lagi).
+                val streamInfo = try {
+                    StreamInfo.getInfo(ServiceList.YouTube, url)
+                } catch (e: ContentNotAvailableException) {
+                    throw UnplayableSongException("Lagu tidak tersedia: ${e.message}", e)
+                }
                 val chosen = AudioQualitySelector.select(
                     streamInfo.audioStreams.filter { !it.content.isNullOrBlank() },
                     qualityProvider()
                 ) { it.averageBitrate }
                 chosen?.content
-                    ?: throw java.io.IOException("Stream audio tidak ditemukan untuk $videoId")
+                    ?: throw UnplayableSongException("Stream audio tidak ditemukan untuk $videoId")
             }
         }
     }
