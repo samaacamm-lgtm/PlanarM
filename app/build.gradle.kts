@@ -57,8 +57,8 @@ android {
         applicationId = "com.planarm.planar"
         minSdk = 24
         targetSdk = 34
-        versionCode = 501
-        versionName = "0.5.1"
+        versionCode = 502
+        versionName = "0.5.2"
 
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
 
