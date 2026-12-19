@@ -22,9 +22,17 @@ object PlaybackErrorPolicy {
 
     fun classify(error: PlaybackException): PlaybackFailure = classify(
         errorCode = error.errorCode,
-        httpStatus = error.findCause<HttpDataSource.InvalidResponseCodeException>()?.responseCode,
-        isUnplayable = error.findCause<UnplayableSongException>() != null
+        httpStatus = httpStatus(error),
+        isUnplayable = isUnplayable(error)
     )
+
+    /** Kode status HTTP penyebab error ini, atau null kalau bukan error HTTP. */
+    fun httpStatus(error: PlaybackException): Int? =
+        error.findCause<HttpDataSource.InvalidResponseCodeException>()?.responseCode
+
+    /** true bila resolver sudah menyatakan lagu ini tidak bisa diputar (sudah dicoba ulang di sana). */
+    fun isUnplayable(error: PlaybackException): Boolean =
+        error.findCause<UnplayableSongException>() != null
 
     fun classify(
         errorCode: Int,
@@ -54,10 +62,10 @@ object PlaybackErrorPolicy {
     /** Alasan singkat untuk ditampilkan ke pengguna, mis. "HTTP 403", supaya mudah dilaporkan. */
     fun describe(error: PlaybackException): String {
         val unplayable = error.findCause<UnplayableSongException>()
-        val httpStatus = error.findCause<HttpDataSource.InvalidResponseCodeException>()?.responseCode
+        val status = httpStatus(error)
         return when {
             unplayable != null -> unplayable.cause?.javaClass?.simpleName ?: "tanpa stream audio"
-            httpStatus != null -> "HTTP $httpStatus"
+            status != null -> "HTTP $status"
             else -> error.errorCodeName
         }
     }

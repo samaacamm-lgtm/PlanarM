@@ -14,6 +14,7 @@ import com.example.planarm.data.repository.MusicRepository
 import com.example.planarm.data.repository.RelatedSongsRepository
 import com.example.planarm.player.AudioStreamResolver
 import com.example.planarm.player.MusicPlayerManager
+import com.example.planarm.player.PlanarLoadErrorHandlingPolicy
 import com.example.planarm.player.ResolvedUrlCache
 import com.example.planarm.player.SONG_URI_SCHEME
 import dagger.Module
@@ -80,7 +81,10 @@ object MediaModule {
         val dataSourceFactory = ResolvingDataSource.Factory(DefaultDataSource.Factory(context), resolver)
 
         return ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(dataSourceFactory)
+                    .setLoadErrorHandlingPolicy(PlanarLoadErrorHandlingPolicy())
+            )
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .build()

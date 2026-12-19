@@ -149,6 +149,9 @@ class MusicPlayerManager(
                 // URL lama bisa saja sudah tidak berlaku (mis. sinyal berpindah dari Wi-Fi ke data):
                 // percobaan berikutnya untuk lagu ini wajib mencari URL baru.
                 songId?.let { resolvedUrls.invalidate(it) }
+                // HTTP 403 pada URL yang baru dibuat biasanya tanda cache NewPipe (JavaScript player)
+                // basi; bersihkan supaya percobaan berikutnya mengambilnya ulang.
+                if (PlaybackErrorPolicy.httpStatus(error) == 403) NewPipeCaches.reset()
 
                 if (PlaybackErrorPolicy.classify(error) == PlaybackFailure.TRANSIENT) {
                     handleNetworkError()
@@ -157,7 +160,9 @@ class MusicPlayerManager(
 
                 // Tampak permanen, tapi sering ternyata cuma URL basi atau gangguan sesaat. Beri
                 // satu kesempatan lagi dengan URL baru sebelum menyerah pada lagu ini.
-                if (songId != null && freshRetrySongId != songId) {
+                // Lagu yang sudah dinyatakan tidak tersedia oleh resolver (yang sudah mencoba ulang
+                // dengan cache bersih) langsung dilewati, tanpa menunggu percobaan lagi.
+                if (songId != null && freshRetrySongId != songId && !PlaybackErrorPolicy.isUnplayable(error)) {
                     freshRetrySongId = songId
                     _playbackState.update { it.copy(isLoading = true, isPlaying = false, error = null) }
                     scheduleRetry(songId, FRESH_RETRY_DELAY_MS)
