@@ -76,4 +76,33 @@ class PlaybackErrorPolicyTest {
         assertNotNull(error.findCause<UnplayableSongException>())
         assertNull(error.findCause<IllegalStateException>())
     }
+
+    @Test
+    fun youtubeMenahanAkses_dicobaLagiBukanDilewati() {
+        val result = PlaybackErrorPolicy.classify(
+            errorCode = PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+            isBlocked = true
+        )
+
+        assertEquals(PlaybackFailure.TRANSIENT, result)
+    }
+
+    @Test
+    fun laguTakTersedia_tetapDilewatiMeskiDitandaiDitahan() {
+        val result = PlaybackErrorPolicy.classify(
+            errorCode = PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+            isUnplayable = true,
+            isBlocked = true
+        )
+
+        assertEquals(PlaybackFailure.PERMANENT, result)
+    }
+
+    @Test
+    fun jedaSaatDitahanYoutube_lebihPanjangDanDibatasi12Detik() {
+        assertEquals(3_000L, PlaybackErrorPolicy.blockedRetryDelayMs(1))
+        assertEquals(6_000L, PlaybackErrorPolicy.blockedRetryDelayMs(2))
+        assertEquals(12_000L, PlaybackErrorPolicy.blockedRetryDelayMs(3))
+        assertEquals(12_000L, PlaybackErrorPolicy.blockedRetryDelayMs(50))
+    }
 }

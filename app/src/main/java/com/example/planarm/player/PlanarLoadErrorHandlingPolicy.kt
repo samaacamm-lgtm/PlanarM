@@ -11,7 +11,15 @@ import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
  */
 class PlanarLoadErrorHandlingPolicy : DefaultLoadErrorHandlingPolicy() {
     override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
-        if (loadErrorInfo.exception.findCause<UnplayableSongException>() != null) return C.TIME_UNSET
+        val error = loadErrorInfo.exception
+        // Lagu tak tersedia: percobaan ulang cuma membuat diam. YouTube menahan akses: percobaan
+        // ulang beruntun justru menambah permintaan ke IP yang sedang ditahan; pemutar yang
+        // mengatur percobaan ulang dengan jeda lebih panjang.
+        if (error.findCause<UnplayableSongException>() != null ||
+            error.findCause<YoutubeBlockedException>() != null
+        ) {
+            return C.TIME_UNSET
+        }
         return super.getRetryDelayMsFor(loadErrorInfo)
     }
 }
