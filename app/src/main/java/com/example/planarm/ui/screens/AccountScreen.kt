@@ -42,6 +42,7 @@ import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Diamond
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.filled.ChevronRight
@@ -168,6 +169,7 @@ fun AccountScreen(
         isGoogleConfigured = account.isGoogleConfigured,
         syncStatus = syncStatus,
         versionName = BuildConfig.VERSION_NAME,
+        versionCodename = BuildConfig.VERSION_CODENAME,
         ambientColors = ambientColors,
         onClose = onClose,
         onSignIn = {
@@ -280,6 +282,7 @@ fun AccountScreenContent(
     isSigningIn: Boolean,
     isGoogleConfigured: Boolean,
     versionName: String,
+    versionCodename: String = "",
     onClose: () -> Unit,
     onSignIn: () -> Unit,
     onSignOut: () -> Unit,
@@ -381,10 +384,23 @@ fun AccountScreenContent(
                     SettingsRow(
                         icon = Icons.Outlined.Download,
                         label = "Unduhan",
-                        showDivider = false,
+                        showDivider = true,
                         onClick = onOpenDownloads
                     ) {
                         ValueWithChevron(value = null)
+                    }
+                    SettingsRow(
+                        icon = Icons.Outlined.Info,
+                        label = "Versi",
+                        showDivider = false,
+                        onClick = {}
+                    ) {
+                        Text(
+                            text = formatVersion(versionName, versionCodename),
+                            color = PlanarTextSecondary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium
+                        )
                     }
                 }
             }
@@ -407,7 +423,7 @@ fun AccountScreenContent(
             }
 
             Text(
-                text = "PlanarM v$versionName",
+                text = "PlanarM ${formatVersion(versionName, versionCodename)}",
                 color = PlanarTextSecondary,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
@@ -805,6 +821,10 @@ private fun StatItem(label: String, count: Int, modifier: Modifier = Modifier) {
         )
     }
 }
+
+/** "v0.6.0 · Berrylium"; tanpa codename hanya "v0.6.0". */
+private fun formatVersion(versionName: String, codename: String): String =
+    if (codename.isBlank()) "v$versionName" else "v$versionName · $codename"
 
 @Composable
 private fun SettingsRow(

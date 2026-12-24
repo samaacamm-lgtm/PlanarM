@@ -1,5 +1,7 @@
 package com.example.planarm.player
 
+import com.example.planarm.data.lyrics.SubtitleTrackCache
+import com.example.planarm.data.lyrics.YoutubeSubtitles
 import com.example.planarm.data.preferences.AudioQuality
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -34,7 +36,9 @@ interface AudioStreamResolver {
  */
 class AudioStreamResolverImpl(
     private val offlineLookup: suspend (String) -> String? = { null },
-    private val qualityProvider: () -> AudioQuality = { AudioQuality.HIGH }
+    private val qualityProvider: () -> AudioQuality = { AudioQuality.HIGH },
+    /** Diisi dengan daftar subtitle dari data YouTube yang toh sudah dimuat, untuk fitur lirik. */
+    private val subtitleCache: SubtitleTrackCache = SubtitleTrackCache()
 ) : AudioStreamResolver {
     override suspend fun getAudioUrl(videoId: String): String {
         return withContext(Dispatchers.IO) {
@@ -71,7 +75,7 @@ class AudioStreamResolverImpl(
     private fun resolveWithRecovery(url: String, videoId: String): String {
         var failure: ExtractionException? = null
         val first = try {
-            resolveUrl(url)
+            resolveUrl(url, videoId)
         } catch (e: ContentNotAvailableException) {
             throw e
         } catch (e: ExtractionException) {
@@ -82,7 +86,7 @@ class AudioStreamResolverImpl(
 
         if (NewPipeCaches.reset()) {
             val second = try {
-                resolveUrl(url)
+                resolveUrl(url, videoId)
             } catch (e: ContentNotAvailableException) {
                 throw e
             } catch (e: ExtractionException) {
@@ -100,7 +104,7 @@ class AudioStreamResolverImpl(
     }
 
     /** null berarti YouTube tidak memberi satu pun stream audio yang bisa dipakai. */
-    private fun resolveUrl(url: String): String? {
+    private fun resolveUrl(url: String, videoId: String): String? {
         val streamInfo = try {
             StreamInfo.getInfo(ServiceList.YouTube, url)
         } catch (e: SignInConfirmNotBotException) {
@@ -109,6 +113,10 @@ class AudioStreamResolverImpl(
             throw YoutubeBlockedException("YouTube menahan akses dari jaringan ini untuk sementara", e)
         } catch (e: ContentNotAvailableException) {
             throw UnplayableSongException("Lagu tidak tersedia: ${e.message}", e)
+        }
+        if (!videoId.startsWith("http")) {
+            // Gagal menyimpan subtitle tidak boleh menggagalkan pemutaran.
+            runCatching { subtitleCache.put(videoId, YoutubeSubtitles.toTracks(streamInfo.subtitles)) }
         }
         return AudioQualitySelector.select(
             streamInfo.audioStreams.filter { !it.content.isNullOrBlank() },

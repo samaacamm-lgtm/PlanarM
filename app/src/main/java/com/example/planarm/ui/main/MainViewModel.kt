@@ -15,6 +15,7 @@ import com.example.planarm.data.model.ArtistDetail
 import com.example.planarm.data.model.PlaylistDetail
 import com.example.planarm.data.model.SearchResultItem
 import com.example.planarm.data.model.isAlbumPlaylistUrl
+import com.example.planarm.data.lyrics.LyricsRepository
 import com.example.planarm.data.repository.LibraryRepository
 import com.example.planarm.data.repository.MusicRepository
 import com.example.planarm.data.repository.RelatedSongsRepository
@@ -64,7 +65,8 @@ class MainViewModel @Inject constructor(
     appPreferences: AppPreferences,
     googleAuthManager: GoogleAuthManager,
     cloudSyncManager: CloudSyncManager,
-    spotifySource: SpotifyPlaylistSource
+    spotifySource: SpotifyPlaylistSource,
+    lyricsRepository: LyricsRepository
 ) : ViewModel() {
 
     /** Status sinkronisasi ke Firestore (aktif / pesan kesalahan). */
@@ -94,6 +96,9 @@ class MainViewModel @Inject constructor(
         ),
         scope = viewModelScope
     )
+
+    /** Lirik dari subtitle YouTube untuk lagu yang sedang diputar. */
+    val lyrics = LyricsController(lyricsRepository, viewModelScope)
 
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
@@ -822,7 +827,8 @@ class MainViewModel @Inject constructor(
             appPreferences: AppPreferences,
             googleAuthManager: GoogleAuthManager,
             cloudSyncManager: CloudSyncManager,
-            spotifySource: SpotifyPlaylistSource
+            spotifySource: SpotifyPlaylistSource,
+            lyricsRepository: LyricsRepository
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -835,7 +841,8 @@ class MainViewModel @Inject constructor(
                     appPreferences,
                     googleAuthManager,
                     cloudSyncManager,
-                    spotifySource
+                    spotifySource,
+                    lyricsRepository
                 ) as T
             }
         }

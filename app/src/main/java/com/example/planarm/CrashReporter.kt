@@ -20,7 +20,7 @@ object CrashReporter {
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             try {
                 val report = buildString {
-                    appendLine("PlanarM ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+                    appendLine("PlanarM ${BuildConfig.VERSION_NAME} ${BuildConfig.VERSION_CODENAME} (${BuildConfig.VERSION_CODE})")
                     appendLine("Waktu: ${Date()}")
                     appendLine(
                         "Perangkat: ${Build.MANUFACTURER} ${Build.MODEL}, " +

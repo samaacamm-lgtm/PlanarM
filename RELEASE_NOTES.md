@@ -1,27 +1,26 @@
-# Dynamic Driver
+# Berrylium
 
-Pembaruan besar sesudah rilis stabil pertama: akun Google, sinkron antar-perangkat, dan halaman Akun yang baru.
+Rilis besar: lirik tersinkron dari YouTube, impor playlist Spotify, dan pemutar yang jauh lebih tahan saat sinyal jelek.
 
-## Akun
-- Masuk dengan Google dari tombol Akun di Beranda. Nama dan foto profil bisa kamu ubah sendiri, dan kamu bisa keluar kapan saja.
-- Halaman Akun menampilkan jumlah langganan, daftar putar, dan unduhan, lengkap dengan pengaturan.
-- Latar halaman Akun berupa gradasi yang menyesuaikan warna foto profilmu, memenuhi layar dan pas di tengah.
+## Lirik
+- Tombol **Lirik** di layar Sedang Diputar sekarang berfungsi. Lirik diambil dari subtitle yang disediakan YouTube dan berjalan mengikuti lagu: baris yang sedang dinyanyikan disorot, dan mengetuk sebuah baris melompat ke bagian itu.
+- Kalau sebuah video punya beberapa subtitle, kamu bisa memilih bahasanya. Subtitle buatan manusia didahulukan; subtitle otomatis dipakai bila hanya itu yang ada dan ditandai mungkin kurang akurat.
+- Kalau YouTube tidak menyediakan subtitle untuk lagu itu, tampil "Lirik di lagu ini tidak ada".
 
-## Sinkron cloud
-- Lagu disukai, riwayat putar, dan daftar putar disinkronkan dua arah ke akun Google-mu lewat Cloud Firestore. Data tiap pengguna terpisah dan hanya bisa diakses pemiliknya.
-- Ganti akun mengosongkan data lokal supaya tidak bercampur dengan akun sebelumnya.
+## Import dari Spotify
+- Tempel link playlist publik Spotify (tanpa login) dari halaman Koleksi atau Daftar Putar. Lagunya dicari di aplikasi lalu dimasukkan ke daftar putar baru, lengkap dengan progres dan daftar lagu yang tidak ditemukan.
+- Spotify hanya membagikan sekitar 100 lagu pertama sebuah playlist lewat halaman publiknya.
+
+## Pemutar
+- Saat sinyal jelek, lagu tidak lagi lompat sendiri: pemutar mencoba lagi di lagu yang sama, lalu berhenti dengan pesan bila tetap gagal.
+- Lagu yang sebenarnya sehat tidak lagi salah dianggap rusak: URL audio yang basi dibuang dan dicoba ulang.
+- Saat YouTube memblokir akses dari jaringanmu ("Sign in to confirm you're not a bot"), muncul pesan yang jelas, bukan diam berlama-lama atau melompati lagu. Coba ganti jaringan (Wi-Fi atau data seluler), pakai VPN, atau tunggu beberapa menit.
+- Pesan "Lagu dilewati" kini menyebut alasannya, mis. HTTP 403.
 
 ## Pengaturan
-- **Kualitas audio** untuk streaming dan unduhan berikutnya.
-- **Efek kaca** bisa dimatikan.
-- Jalan pintas ke **Unduhan**.
+- Versi dan codename aplikasi kini tampil di **Pengaturan** (baris Versi) dan di bagian bawah halaman Akun.
 
-## Stabilitas
-- Perbaikan crash saat masuk dengan Google dan saat sinkron Firestore.
-- Laporan crash terakhir bisa dilihat dan dibagikan dari halaman Akun.
+## Catatan
+- Nama paket tidak berubah sejak v0.5.2, jadi versi ini langsung memperbarui yang terpasang.
 
-## Penting sebelum memasang
-- Nama paket aplikasi berubah menjadi `com.planarm.planar`. Versi ini terpasang terpisah dari v0.5.0, dan data lokal versi lama tidak ikut pindah. Setelah yakin, kamu boleh menghapus versi lama.
-- APK ditandatangani dengan kunci tetap, jadi pembaruan berikutnya bisa langsung menimpa versi ini tanpa uninstall.
-
-**Changelog lengkap:** https://github.com/samaacamm-lgtm/PlanarM/compare/v0.5.0...v0.5.2
+**Changelog lengkap:** https://github.com/samaacamm-lgtm/PlanarM/compare/v0.5.2...v0.6.0

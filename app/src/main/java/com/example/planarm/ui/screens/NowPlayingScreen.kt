@@ -83,6 +83,7 @@ import com.example.planarm.ui.components.GlassSurface
 import com.example.planarm.ui.data.DummyData
 import com.example.planarm.ui.data.DummySong
 import com.example.planarm.ui.library.SongLibraryMenuItems
+import com.example.planarm.ui.lyrics.LyricsSheetContent
 import com.example.planarm.ui.main.MainViewModel
 import com.example.planarm.ui.theme.PlanarAccent
 import com.example.planarm.ui.theme.PlanarBackground
@@ -105,6 +106,7 @@ fun NowPlayingScreen(
     coverModifier: Modifier = Modifier
 ) {
     val playbackState by viewModel.playbackState.collectAsState()
+    val lyricsState by viewModel.lyrics.state.collectAsState()
     val currentSong = playbackState.currentSong ?: DummyData.currentPlaying
     val isLikedFlow = remember(currentSong.id) { viewModel.isSongLiked(currentSong.id) }
     val isLiked by isLikedFlow.collectAsState()
@@ -164,33 +166,21 @@ fun NowPlayingScreen(
     )
 
     if (showLyricsSheet) {
+        // Lirik dimuat saat lembar dibuka dan tiap lagu berganti selama lembar masih terbuka.
+        LaunchedEffect(currentSong.id) { viewModel.lyrics.load(currentSong.id) }
         ModalBottomSheet(
             onDismissRequest = { showLyricsSheet = false },
-            sheetState = rememberModalBottomSheetState(),
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = PlanarSurface
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = "Lirik Lagu",
-                    color = PlanarTextPrimary,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(24.dp))
-                Text(
-                    text = "Lirik belum tersedia",
-                    color = PlanarTextSecondary,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(32.dp))
-            }
+            LyricsSheetContent(
+                state = lyricsState,
+                positionMs = playbackState.currentPositionMs,
+                onSeek = { positionMs -> viewModel.seekTo(positionMs) },
+                onSelectTrack = { track -> viewModel.lyrics.selectTrack(track) },
+                onRetry = { viewModel.lyrics.retry() }
+            )
+            Spacer(modifier = Modifier.height(24.dp))
         }
     }
 

@@ -57,10 +57,12 @@ android {
         applicationId = "com.planarm.planar"
         minSdk = 24
         targetSdk = 34
-        versionCode = 502
-        versionName = "0.5.2"
+        versionCode = 600
+        versionName = "0.6.0"
 
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
+        // Nama rilis; samakan dengan baris pertama RELEASE_NOTES.md.
+        buildConfigField("String", "VERSION_CODENAME", "\"Berrylium\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

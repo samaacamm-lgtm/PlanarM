@@ -7,6 +7,9 @@ import com.example.planarm.data.cloud.CloudSyncManager
 import com.example.planarm.data.download.DownloadManager
 import com.example.planarm.data.preferences.AppPreferences
 import com.example.planarm.data.local.dao.LibraryDao
+import com.example.planarm.data.lyrics.LyricsRepository
+import com.example.planarm.data.lyrics.SubtitleTrackCache
+import com.example.planarm.data.lyrics.createLyricsRepository
 import com.example.planarm.data.local.dao.MusicDao
 import com.example.planarm.data.remote.DownloaderImpl
 import com.example.planarm.data.repository.LibraryRepository
@@ -105,11 +108,24 @@ object NetworkModule {
         return DownloadManager(context, libraryDao) { appPreferences.settings.value.audioQuality }
     }
 
+    /** Dipakai bersama oleh resolver audio (mengisi) dan fitur lirik (membaca). */
+    @Provides
+    @Singleton
+    fun provideSubtitleTrackCache(): SubtitleTrackCache = SubtitleTrackCache()
+
+    @Provides
+    @Singleton
+    fun provideLyricsRepository(
+        okHttpClient: OkHttpClient,
+        subtitleCache: SubtitleTrackCache
+    ): LyricsRepository = createLyricsRepository(okHttpClient, subtitleCache)
+
     @Provides
     @Singleton
     fun provideAudioStreamResolver(
         libraryDao: LibraryDao,
-        appPreferences: AppPreferences
+        appPreferences: AppPreferences,
+        subtitleCache: SubtitleTrackCache
     ): AudioStreamResolver {
         // Lagu yang sudah diunduh diputar dari file lokal (bisa offline); selain itu stream
         // dipilih sesuai pengaturan kualitas audio.
@@ -120,7 +136,8 @@ object NetworkModule {
                     ?.takeIf { it.exists() }
                     ?.let { Uri.fromFile(it).toString() }
             },
-            qualityProvider = { appPreferences.settings.value.audioQuality }
+            qualityProvider = { appPreferences.settings.value.audioQuality },
+            subtitleCache = subtitleCache
         )
     }
 }
