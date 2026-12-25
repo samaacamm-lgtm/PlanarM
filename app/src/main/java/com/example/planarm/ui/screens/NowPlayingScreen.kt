@@ -82,7 +82,7 @@ import com.example.planarm.ui.components.CoverPlaceholder
 import com.example.planarm.ui.components.GlassSurface
 import com.example.planarm.ui.data.DummyData
 import com.example.planarm.ui.data.DummySong
-import com.example.planarm.ui.library.SongLibraryMenuItems
+import com.example.planarm.ui.library.SongOptionsSheet
 import com.example.planarm.ui.lyrics.LyricsSheetContent
 import com.example.planarm.ui.main.MainViewModel
 import com.example.planarm.ui.theme.PlanarAccent
@@ -107,12 +107,20 @@ fun NowPlayingScreen(
 ) {
     val playbackState by viewModel.playbackState.collectAsState()
     val lyricsState by viewModel.lyrics.state.collectAsState()
+    val queueOpenRequest by viewModel.queueOpenRequest.collectAsState()
     val currentSong = playbackState.currentSong ?: DummyData.currentPlaying
     val isLikedFlow = remember(currentSong.id) { viewModel.isSongLiked(currentSong.id) }
     val isLiked by isLikedFlow.collectAsState()
 
     var showLyricsSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
+    // "Buka Antrean" dari menu lagu di layar lain: layar ini dibuka, lalu lembar antreannya.
+    LaunchedEffect(queueOpenRequest) {
+        if (queueOpenRequest) {
+            showQueueSheet = true
+            viewModel.consumeQueueOpenRequest()
+        }
+    }
 
     val context = LocalContext.current
     var extractedColor by remember(currentSong.id) { mutableStateOf(currentSong.coverColor) }
@@ -267,34 +275,9 @@ fun NowPlayingScreen(
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
-                                DropdownMenu(
-                                    expanded = showRowMenu,
-                                    onDismissRequest = { showRowMenu = false },
-                                    containerColor = PlanarSurface
-                                ) {
-                                    DropdownMenuItem(
-                                        text = { Text("Putar sekarang", color = PlanarTextPrimary) },
-                                        onClick = {
-                                            showRowMenu = false
-                                            viewModel.playSong(queueSong)
-                                            showQueueSheet = false
-                                        }
-                                    )
-                                    SongLibraryMenuItems(queueSong) { showRowMenu = false }
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                "Lihat artis",
-                                                color = if (hasArtistLink) PlanarTextPrimary else PlanarTextSecondary
-                                            )
-                                        },
-                                        enabled = hasArtistLink,
-                                        onClick = {
-                                            showRowMenu = false
-                                            showQueueSheet = false
-                                            onOpenArtist(queueSong)
-                                        }
-                                    )
+                                if (showRowMenu) {
+                                    // Sudah di dalam lembar antrean, jadi "Buka Antrean" tidak perlu berbuat apa-apa.
+                                    SongOptionsSheet(song = queueSong, onDismiss = { showRowMenu = false }, onOpenQueue = {})
                                 }
                             }
                         }
@@ -430,32 +413,8 @@ fun NowPlayingScreenContent(
                         }
                     }
 
-                    DropdownMenu(
-                        expanded = showTopOptions,
-                        onDismissRequest = { showTopOptions = false },
-                        containerColor = PlanarSurface
-                    ) {
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    "Buka halaman artis",
-                                    color = if (hasArtistUrl) PlanarTextPrimary else PlanarTextSecondary
-                                )
-                            },
-                            enabled = hasArtistUrl,
-                            onClick = {
-                                showTopOptions = false
-                                onArtistClick()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Tampilkan antrean", color = PlanarTextPrimary) },
-                            onClick = {
-                                showTopOptions = false
-                                onQueueClick()
-                            }
-                        )
-                        SongLibraryMenuItems(song) { showTopOptions = false }
+                    if (showTopOptions) {
+                        SongOptionsSheet(song = song, onDismiss = { showTopOptions = false }, onOpenQueue = onQueueClick)
                     }
                 }
             }

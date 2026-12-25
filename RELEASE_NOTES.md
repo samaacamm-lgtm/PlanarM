@@ -6,6 +6,12 @@ Rilis besar: lirik tersinkron dari YouTube, impor playlist Spotify, dan pemutar 
 - Tombol **Lirik** di layar Sedang Diputar sekarang berfungsi. Lirik diambil dari subtitle yang disediakan YouTube dan berjalan mengikuti lagu: baris yang sedang dinyanyikan disorot, dan mengetuk sebuah baris melompat ke bagian itu.
 - Kalau sebuah video punya beberapa subtitle, kamu bisa memilih bahasanya. Subtitle buatan manusia didahulukan; subtitle otomatis dipakai bila hanya itu yang ada dan ditandai mungkin kurang akurat.
 - Kalau YouTube tidak menyediakan subtitle untuk lagu itu, tampil "Lirik di lagu ini tidak ada".
+- Perpindahan baris lirik kini beranimasi halus: baris yang sedang dinyanyikan membesar dan terang, baris lain meredup, dan daftar bergulir otomatis.
+
+## Menu lagu
+- Menu titik tiga di samping lagu sekarang berupa popup dari bawah (sampul, judul, dan artis di atasnya) berisi **Bagikan**, **Tambahkan ke Lagu yang Disukai**, **Tambahkan ke playlist**, **Tambahkan ke Antrean**, **Buka Antrean**, **Unduh**, dan **Buka artis**. Tersedia di Beranda, Pencarian, Koleksi, halaman artis dan daftar putar, serta layar pemutar.
+- Pencarian kini punya titik tiga di tiap lagu.
+- Lagu yang ditambahkan ke antrean diputar setelah lagu yang sedang berjalan, di depan lagu saran otomatis, sesuai urutan penambahan.
 
 ## Import dari Spotify
 - Tempel link playlist publik Spotify (tanpa login) dari halaman Koleksi atau Daftar Putar. Lagunya dicari di aplikasi lalu dimasukkan ke daftar putar baru, lengkap dengan progres dan daftar lagu yang tidak ditemukan.

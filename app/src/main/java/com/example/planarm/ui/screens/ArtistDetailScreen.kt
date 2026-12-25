@@ -74,7 +74,7 @@ import com.example.planarm.ui.components.DiagonalStripePattern
 import com.example.planarm.ui.components.GlassSurface
 import com.example.planarm.ui.data.DummyData
 import com.example.planarm.ui.data.DummySong
-import com.example.planarm.ui.library.SongLibraryMenuItems
+import com.example.planarm.ui.library.SongOptionsSheet
 import com.example.planarm.ui.main.MainViewModel
 import com.example.planarm.ui.theme.CoverBlue
 import com.example.planarm.ui.theme.LocalHazeState
@@ -753,26 +753,8 @@ private fun NumberedArtistSongRow(
                 )
             }
 
-            DropdownMenu(
-                expanded = showMenu,
-                onDismissRequest = { showMenu = false },
-                containerColor = PlanarSurface
-            ) {
-                DropdownMenuItem(
-                    text = { Text("Putar sekarang", color = PlanarTextPrimary) },
-                    onClick = {
-                        showMenu = false
-                        onClick()
-                    }
-                )
-                DropdownMenuItem(
-                    text = { Text("Sukai lagu", color = PlanarTextPrimary) },
-                    onClick = {
-                        showMenu = false
-                        onToggleLike()
-                    }
-                )
-                SongLibraryMenuItems(song) { showMenu = false }
+            if (showMenu) {
+                SongOptionsSheet(song = song, onDismiss = { showMenu = false })
             }
         }
     }

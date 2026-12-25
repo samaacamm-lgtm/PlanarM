@@ -59,7 +59,7 @@ import com.example.planarm.data.local.entity.SavedPlaylistEntity
 import com.example.planarm.data.local.entity.SubscribedArtistEntity
 import com.example.planarm.ui.library.PlaylistNameDialog
 import com.example.planarm.ui.library.SpotifyImportDialog
-import com.example.planarm.ui.library.SongLibraryMenuItems
+import com.example.planarm.ui.library.SongOptionsSheet
 import com.example.planarm.ui.components.CoverPlaceholder
 import com.example.planarm.ui.components.GlassSurface
 import com.example.planarm.ui.data.DummyData
@@ -496,32 +496,8 @@ private fun CollectionGridCard(
                         modifier = Modifier.size(18.dp)
                     )
                 }
-                DropdownMenu(
-                    expanded = showMenu,
-                    onDismissRequest = { showMenu = false },
-                    containerColor = PlanarSurface
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("Putar lagu", color = PlanarTextPrimary) },
-                        onClick = {
-                            showMenu = false
-                            onClick()
-                        }
-                    )
-                    SongLibraryMenuItems(song) { showMenu = false }
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                "Lihat artis",
-                                color = if (hasArtistUrl) PlanarTextPrimary else PlanarTextSecondary
-                            )
-                        },
-                        enabled = hasArtistUrl,
-                        onClick = {
-                            showMenu = false
-                            onViewArtistClick()
-                        }
-                    )
+                if (showMenu) {
+                    SongOptionsSheet(song = song, onDismiss = { showMenu = false })
                 }
             }
         }

@@ -24,6 +24,7 @@ import com.example.planarm.data.spotify.SpotifyPlaylistSource
 import com.example.planarm.recommendation.RecommendationEngine
 import com.example.planarm.recommendation.TasteProfile
 import com.example.planarm.player.MusicPlayerManager
+import com.example.planarm.player.QueueAddResult
 import com.example.planarm.player.PlaybackState
 import com.example.planarm.ui.data.DummyData
 import com.example.planarm.ui.data.DummySong
@@ -792,6 +793,20 @@ class MainViewModel @Inject constructor(
     fun playSong(song: DummySong, queue: List<DummySong> = emptyList()) {
         // Riwayat putar dicatat oleh pemutar sendiri (juga saat lagu berganti otomatis di latar).
         playerManager.playSong(song, queue)
+    }
+
+    fun addToQueue(song: DummySong): QueueAddResult = playerManager.addToQueue(song)
+
+    // "Buka Antrean" dari menu lagu di layar mana pun: layar pemutar dibuka lalu lembar antreannya.
+    private val _queueOpenRequest = MutableStateFlow(false)
+    val queueOpenRequest: StateFlow<Boolean> = _queueOpenRequest.asStateFlow()
+
+    fun requestOpenQueue() {
+        _queueOpenRequest.value = true
+    }
+
+    fun consumeQueueOpenRequest() {
+        _queueOpenRequest.value = false
     }
 
     fun togglePlayPause() = playerManager.togglePlayPause()

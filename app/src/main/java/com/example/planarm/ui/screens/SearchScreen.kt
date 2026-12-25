@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -28,6 +29,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -65,6 +67,7 @@ import com.example.planarm.ui.components.MoodChip
 import com.example.planarm.ui.data.DummyData
 import com.example.planarm.ui.data.DummySong
 import com.example.planarm.ui.data.GenreTile
+import com.example.planarm.ui.library.SongOptionsSheet
 import com.example.planarm.ui.main.MainViewModel
 import com.example.planarm.ui.theme.CoverBlue
 import com.example.planarm.ui.theme.CoverPurple
@@ -313,6 +316,7 @@ fun SearchScreenContent(
                             is SearchResultItem.Song -> {
                                 val song = item.song
                                 val hasArtistLink = true
+                                var showMenu by remember { mutableStateOf(false) }
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -369,6 +373,20 @@ fun SearchScreenContent(
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.Medium
                                     )
+                                    IconButton(
+                                        onClick = { showMenu = true },
+                                        modifier = Modifier.size(44.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.MoreVert,
+                                            contentDescription = "Opsi untuk ${song.title}",
+                                            tint = PlanarTextSecondary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                if (showMenu) {
+                                    SongOptionsSheet(song = song, onDismiss = { showMenu = false })
                                 }
                             }
 

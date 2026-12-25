@@ -73,6 +73,9 @@ class MusicPlayerManager(
     /** Lagu yang sudah diberi kesempatan kedua dengan URL baru setelah error yang tampak permanen. */
     private var freshRetrySongId: String? = null
 
+    /** Lagu yang ditambahkan pengguna lewat "Tambahkan ke Antrean" (dipakai untuk menjaga urutannya). */
+    private val userQueuedIds = mutableSetOf<String>()
+
     // Controller hanya menjaga MusicService tetap terhubung (supaya notifikasi media tampil).
     // Semua perintah dikirim langsung ke ExoPlayer yang sama agar urutannya pasti dan state
     // (mis. hasNextMediaItem setelah addMediaItems) langsung benar, tanpa menunggu IPC.
@@ -306,11 +309,38 @@ class MusicPlayerManager(
             // Lagu sudah ada di playlist: cukup pindah ke sana (pencatatan ada di onMediaItemTransition).
             target.seekToDefaultPosition(index)
         } else {
+            userQueuedIds.clear()
             target.setMediaItems(queue.map { toMediaItem(it) }, index, 0L)
             onSongStarted(song)
         }
         target.prepare()
         target.play()
+    }
+
+    /**
+     * "Tambahkan ke Antrean": lagu diputar tepat setelah lagu yang sedang berjalan (di depan lagu
+     * saran otomatis). Kalau belum ada yang diputar, lagunya langsung diputar.
+     */
+    fun addToQueue(song: DummySong): QueueAddResult {
+        val state = _playbackState.value
+        val target = activePlayer
+        if (state.currentSong == null || state.queue.isEmpty() || target.mediaItemCount == 0) {
+            playSong(song)
+            return QueueAddResult.STARTED_PLAYING
+        }
+        if (state.queue.any { it.id == song.id }) return QueueAddResult.ALREADY_QUEUED
+
+        val insertAt = QueueInsertion.indexForNewSong(
+            queueIds = state.queue.map { it.id },
+            currentIndex = target.currentMediaItemIndex,
+            userQueuedIds = userQueuedIds
+        )
+        target.addMediaItem(insertAt, toMediaItem(song))
+        _playbackState.update { current ->
+            current.copy(queue = current.queue.toMutableList().apply { add(insertAt, song) })
+        }
+        userQueuedIds += song.id
+        return QueueAddResult.ADDED
     }
 
     fun togglePlayPause() {

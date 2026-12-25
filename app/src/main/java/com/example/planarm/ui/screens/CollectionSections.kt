@@ -67,7 +67,7 @@ import com.example.planarm.ui.components.GlassSurface
 import com.example.planarm.ui.data.DummySong
 import com.example.planarm.ui.library.ConfirmDialog
 import com.example.planarm.ui.library.PlaylistNameDialog
-import com.example.planarm.ui.library.SongLibraryMenuItems
+import com.example.planarm.ui.library.SongOptionsSheet
 import com.example.planarm.ui.main.PlaylistSummary
 import com.example.planarm.ui.theme.CoverBlue
 import com.example.planarm.ui.theme.CoverPurple
@@ -623,23 +623,7 @@ internal fun LikedSongsSection(
                     song = song,
                     subtitle = song.artist,
                     onClick = { onPlay(song) }
-                ) { dismiss ->
-                    MenuEntry("Putar sekarang") {
-                        dismiss()
-                        onPlay(song)
-                    }
-                    SongLibraryMenuItems(song, dismiss)
-                    MenuEntry("Hapus dari lagu disukai") {
-                        dismiss()
-                        onUnlike(song)
-                    }
-                    if (!song.uploaderUrl.isNullOrBlank()) {
-                        MenuEntry("Lihat artis") {
-                            dismiss()
-                            onOpenArtist(song)
-                        }
-                    }
-                }
+                )
             }
         }
     }
@@ -649,9 +633,9 @@ internal fun LikedSongsSection(
 private fun SongLibraryRow(
     song: DummySong,
     subtitle: String?,
-    onClick: () -> Unit,
-    menu: @Composable (dismiss: () -> Unit) -> Unit
+    onClick: () -> Unit
 ) {
+    var showMenu by remember { mutableStateOf(false) }
     LibraryRow(
         title = song.title,
         subtitle = subtitle,
@@ -659,7 +643,17 @@ private fun SongLibraryRow(
         coverColor = song.coverColor,
         onClick = onClick
     ) {
-        RowMenu("Opsi untuk ${song.title}", menu)
+        IconButton(onClick = { showMenu = true }, modifier = Modifier.size(48.dp)) {
+            Icon(
+                imageVector = Icons.Default.MoreVert,
+                contentDescription = "Opsi untuk ${song.title}",
+                tint = PlanarTextSecondary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+    if (showMenu) {
+        SongOptionsSheet(song = song, onDismiss = { showMenu = false })
     }
 }
 
@@ -733,19 +727,7 @@ internal fun DownloadsSection(
                     song = song,
                     subtitle = "${song.artist} · ${Formatter.formatShortFileSize(context, entity.fileSize)}",
                     onClick = { onPlay(song) }
-                ) { dismiss ->
-                    MenuEntry("Putar sekarang") {
-                        dismiss()
-                        onPlay(song)
-                    }
-                    SongLibraryMenuItems(song, dismiss)
-                    if (!song.uploaderUrl.isNullOrBlank()) {
-                        MenuEntry("Lihat artis") {
-                            dismiss()
-                            onOpenArtist(song)
-                        }
-                    }
-                }
+                )
             }
         }
     }

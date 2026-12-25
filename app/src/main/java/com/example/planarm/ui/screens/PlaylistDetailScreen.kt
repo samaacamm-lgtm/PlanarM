@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.Button
@@ -80,7 +81,8 @@ import com.example.planarm.ui.components.DiagonalStripePattern
 import com.example.planarm.ui.components.GlassSurface
 import com.example.planarm.ui.library.ConfirmDialog
 import com.example.planarm.ui.library.PlaylistNameDialog
-import com.example.planarm.ui.library.SongLibraryMenuItems
+import com.example.planarm.ui.library.SongOptionsSheet
+import com.example.planarm.ui.library.SongOption
 import com.example.planarm.ui.data.DummySong
 import com.example.planarm.ui.main.MainViewModel
 import com.example.planarm.ui.theme.CoverPurple
@@ -891,49 +893,21 @@ private fun PlaylistTrackRow(
                 )
             }
 
-            DropdownMenu(
-                expanded = showMenu,
-                onDismissRequest = { showMenu = false },
-                containerColor = PlanarSurface
-            ) {
-                DropdownMenuItem(
-                    text = { Text("Putar sekarang", color = PlanarTextPrimary) },
-                    onClick = {
-                        showMenu = false
-                        onClick()
-                    }
-                )
-                SongLibraryMenuItems(song) { showMenu = false }
-                if (onRemoveFromPlaylist != null) {
-                    DropdownMenuItem(
-                        text = { Text("Hapus dari daftar putar", color = PlanarTextPrimary) },
-                        onClick = {
-                            showMenu = false
-                            onRemoveFromPlaylist()
+            if (showMenu) {
+                SongOptionsSheet(
+                    song = song,
+                    onDismiss = { showMenu = false },
+                    extraOptions = listOfNotNull(
+                        onRemoveFromPlaylist?.let { remove ->
+                            SongOption(
+                                icon = Icons.Outlined.DeleteOutline,
+                                label = "Hapus dari daftar putar",
+                                destructive = true,
+                                onClick = remove
+                            )
                         }
                     )
-                }
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            if (isLiked) "Hapus dari lagu disukai" else "Sukai lagu",
-                            color = PlanarTextPrimary
-                        )
-                    },
-                    onClick = {
-                        showMenu = false
-                        onToggleLike()
-                    }
                 )
-                if (!song.uploaderUrl.isNullOrBlank()) {
-                    DropdownMenuItem(
-                        text = { Text("Lihat artis", color = PlanarTextPrimary) },
-                        onClick = {
-                            showMenu = false
-                            onArtistClick()
-                        }
-                    )
-                }
             }
         }
     }

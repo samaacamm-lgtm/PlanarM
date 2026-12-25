@@ -48,6 +48,7 @@ import com.example.planarm.ui.components.NavigationTab
 import com.example.planarm.ui.components.PlanarBottomNavigation
 import com.example.planarm.ui.data.DummySong
 import com.example.planarm.ui.library.AddToPlaylistSheet
+import com.example.planarm.player.QueueAddResult
 import com.example.planarm.ui.library.LocalSongLibraryActions
 import com.example.planarm.ui.library.PlaylistNameDialog
 import com.example.planarm.ui.library.SongLibraryActions
@@ -138,24 +139,6 @@ fun PlanarMAppContent(viewModel: MainViewModel) {
     val downloadedIds by viewModel.library.downloadedIds.collectAsState()
     val hazeState = remember { HazeState() }
 
-    // Aksi "Tambah ke daftar putar" / "Unduh" yang dipakai menu titik tiga di semua layar
-    val songLibraryActions = remember(downloadStates, downloadedIds) {
-        SongLibraryActions(
-            downloadStates = downloadStates,
-            downloadedIds = downloadedIds,
-            onAddToPlaylist = { song -> songToAdd = song },
-            onDownload = { song ->
-                viewModel.library.download(song)
-                Toast.makeText(context, "Mengunduh ${song.title}", Toast.LENGTH_SHORT).show()
-            },
-            onCancelDownload = { id -> viewModel.library.cancelDownload(id) },
-            onDeleteDownload = { id ->
-                viewModel.library.deleteDownload(id)
-                Toast.makeText(context, "Unduhan dihapus", Toast.LENGTH_SHORT).show()
-            }
-        )
-    }
-
     val navigateToArtist: (Int, String, String, String?, String?) -> Unit = { serviceId, channelUrl, name, avatarUrl, subscriberText ->
         reopenedFromNowPlaying = isNowPlayingOpen
         isNowPlayingOpen = false
@@ -175,6 +158,43 @@ fun PlanarMAppContent(viewModel: MainViewModel) {
     val navigateToSongArtist: (DummySong) -> Unit = { song ->
         val url = song.uploaderUrl.orEmpty()
         navigateToArtist(song.serviceId, url, song.artist, song.thumbUrl, null)
+    }
+
+    // Aksi menu titik tiga (suka, daftar putar, antrean, unduh, artis) untuk semua layar lewat SongOptionsSheet
+    val songLibraryActions = remember(downloadStates, downloadedIds) {
+        SongLibraryActions(
+            downloadStates = downloadStates,
+            downloadedIds = downloadedIds,
+            likedFlow = { songId -> viewModel.isSongLiked(songId) },
+            onToggleLike = { song -> viewModel.toggleLikeSong(song) },
+            onAddToPlaylist = { song -> songToAdd = song },
+            onAddToQueue = { song ->
+                val message = when (viewModel.addToQueue(song)) {
+                    QueueAddResult.STARTED_PLAYING -> "Memutar ${song.title}"
+                    QueueAddResult.ADDED -> "Ditambahkan ke antrean"
+                    QueueAddResult.ALREADY_QUEUED -> "Lagu ini sudah ada di antrean"
+                }
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            },
+            onOpenQueue = {
+                if (viewModel.playbackState.value.currentSong == null) {
+                    Toast.makeText(context, "Belum ada lagu di antrean", Toast.LENGTH_SHORT).show()
+                } else {
+                    viewModel.requestOpenQueue()
+                    isNowPlayingOpen = true
+                }
+            },
+            onOpenArtist = { song -> navigateToSongArtist(song) },
+            onDownload = { song ->
+                viewModel.library.download(song)
+                Toast.makeText(context, "Mengunduh ${song.title}", Toast.LENGTH_SHORT).show()
+            },
+            onCancelDownload = { id -> viewModel.library.cancelDownload(id) },
+            onDeleteDownload = { id ->
+                viewModel.library.deleteDownload(id)
+                Toast.makeText(context, "Unduhan dihapus", Toast.LENGTH_SHORT).show()
+            }
+        )
     }
 
     val navigateBackFromArtist: () -> Unit = {

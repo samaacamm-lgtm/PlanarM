@@ -52,76 +52,30 @@ import com.example.planarm.ui.theme.PlanarDivider
 import com.example.planarm.ui.theme.PlanarSurface
 import com.example.planarm.ui.theme.PlanarTextPrimary
 import com.example.planarm.ui.theme.PlanarTextSecondary
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Aksi perpustakaan yang tersedia di menu "titik tiga" setiap lagu (tambah ke daftar putar,
- * unduh, hapus unduhan). Disediakan sekali di MainActivity lewat [LocalSongLibraryActions]
- * supaya semua layar cukup memanggil [SongLibraryMenuItems].
+ * Aksi yang tersedia di menu "titik tiga" setiap lagu (suka, tambah ke daftar putar atau antrean,
+ * unduh, buka artis). Disediakan sekali di MainActivity lewat [LocalSongLibraryActions] supaya
+ * semua layar cukup menampilkan [SongOptionsSheet].
  */
 data class SongLibraryActions(
     val downloadStates: Map<String, DownloadState> = emptyMap(),
     val downloadedIds: Set<String> = emptySet(),
+    /** Status suka sebuah lagu (aliran, supaya menu ikut berubah saat disukai). */
+    val likedFlow: (String) -> StateFlow<Boolean> = { MutableStateFlow(false) },
+    val onToggleLike: (DummySong) -> Unit = {},
     val onAddToPlaylist: (DummySong) -> Unit = {},
+    val onAddToQueue: (DummySong) -> Unit = {},
+    val onOpenQueue: () -> Unit = {},
+    val onOpenArtist: (DummySong) -> Unit = {},
     val onDownload: (DummySong) -> Unit = {},
     val onCancelDownload: (String) -> Unit = {},
     val onDeleteDownload: (String) -> Unit = {}
 )
 
 val LocalSongLibraryActions = compositionLocalOf { SongLibraryActions() }
-
-/** Item menu perpustakaan untuk satu lagu. Panggil di dalam `DropdownMenu { ... }`. */
-@Composable
-fun SongLibraryMenuItems(song: DummySong, onDismiss: () -> Unit) {
-    val actions = LocalSongLibraryActions.current
-    val state = actions.downloadStates[song.id]
-    val isDownloaded = song.id in actions.downloadedIds
-
-    DropdownMenuItem(
-        text = { Text("Tambah ke daftar putar", color = PlanarTextPrimary) },
-        onClick = {
-            onDismiss()
-            actions.onAddToPlaylist(song)
-        }
-    )
-
-    when {
-        isDownloaded -> DropdownMenuItem(
-            text = { Text("Hapus unduhan", color = PlanarTextPrimary) },
-            onClick = {
-                onDismiss()
-                actions.onDeleteDownload(song.id)
-            }
-        )
-
-        state is DownloadState.Downloading || state is DownloadState.Queued -> {
-            val percent = (state as? DownloadState.Downloading)
-                ?.progress
-                ?.takeIf { it >= 0f }
-                ?.let { " (${(it * 100).toInt()}%)" }
-                .orEmpty()
-            DropdownMenuItem(
-                text = { Text("Batalkan unduhan$percent", color = PlanarTextPrimary) },
-                onClick = {
-                    onDismiss()
-                    actions.onCancelDownload(song.id)
-                }
-            )
-        }
-
-        else -> DropdownMenuItem(
-            text = {
-                Text(
-                    if (state is DownloadState.Failed) "Unduh lagi" else "Unduh",
-                    color = PlanarTextPrimary
-                )
-            },
-            onClick = {
-                onDismiss()
-                actions.onDownload(song)
-            }
-        )
-    }
-}
 
 /** Dialog satu kolom teks untuk membuat / mengganti nama daftar putar. */
 @Composable

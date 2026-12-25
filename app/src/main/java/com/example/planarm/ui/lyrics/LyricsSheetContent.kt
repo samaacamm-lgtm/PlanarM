@@ -1,5 +1,8 @@
 package com.example.planarm.ui.lyrics
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -24,10 +27,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -39,6 +45,7 @@ import com.example.planarm.ui.main.LyricsUiState
 import com.example.planarm.ui.theme.PlanarAccent
 import com.example.planarm.ui.theme.PlanarTextPrimary
 import com.example.planarm.ui.theme.PlanarTextSecondary
+import kotlin.math.abs
 
 /**
  * Isi lembar Lirik: lirik dari subtitle YouTube yang berjalan mengikuti lagu (baris yang sedang
@@ -162,7 +169,11 @@ private fun ColumnScope.LyricsLines(
     val listState = rememberLazyListState()
     val currentIndex = LyricsTimeline.currentIndex(result.lines, positionMs)
     LaunchedEffect(currentIndex, selected.key) {
-        if (currentIndex >= 0) listState.animateScrollToItem((currentIndex - 2).coerceAtLeast(0))
+        if (currentIndex >= 0) {
+            // Baris yang sedang dinyanyikan ditaruh sepertiga dari atas, bukan menempel di tepi.
+            val viewportHeight = listState.layoutInfo.viewportSize.height
+            listState.animateScrollToItem(currentIndex, scrollOffset = -(viewportHeight / 3))
+        }
     }
 
     LazyColumn(
@@ -173,17 +184,63 @@ private fun ColumnScope.LyricsLines(
         contentPadding = PaddingValues(vertical = 16.dp)
     ) {
         itemsIndexed(result.lines) { index, line ->
-            val active = index == currentIndex
-            Text(
+            LyricLineItem(
                 text = line.text,
-                color = if (active) PlanarTextPrimary else PlanarTextSecondary.copy(alpha = 0.75f),
-                fontSize = if (active) 22.sp else 18.sp,
-                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onSeek(line.startMs) }
-                    .padding(vertical = 8.dp)
+                distanceFromCurrent = if (currentIndex < 0) Int.MAX_VALUE else abs(index - currentIndex),
+                onClick = { onSeek(line.startMs) }
             )
         }
     }
 }
+
+/**
+ * Satu baris lirik. Perpindahan baris aktif dianimasikan: baris yang baru dinyanyikan membesar
+ * sedikit dan menjadi terang, baris lain meredup (makin jauh makin redup). Perbesarannya lewat
+ * graphicsLayer, bukan ukuran huruf, supaya teks tidak berubah pembungkus barisnya saat animasi.
+ */
+@Composable
+private fun LyricLineItem(
+    text: String,
+    distanceFromCurrent: Int,
+    onClick: () -> Unit
+) {
+    val active = distanceFromCurrent == 0
+    val spec = tween<Float>(durationMillis = TRANSITION_MS, easing = FastOutSlowInEasing)
+    val emphasis by animateFloatAsState(
+        targetValue = if (active) 1f else 0f,
+        animationSpec = spec,
+        label = "LyricEmphasis"
+    )
+    val brightness by animateFloatAsState(
+        targetValue = when (distanceFromCurrent) {
+            0 -> 1f
+            1 -> 0.62f
+            else -> 0.40f
+        },
+        animationSpec = spec,
+        label = "LyricBrightness"
+    )
+
+    Text(
+        text = text,
+        color = PlanarTextPrimary,
+        fontSize = 20.sp,
+        lineHeight = 28.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier
+            // Lebar dikurangi sebesar perbesaran supaya baris aktif tidak terpotong di tepi kanan.
+            .fillMaxWidth(1f / ACTIVE_SCALE)
+            .graphicsLayer {
+                val scale = 1f + (ACTIVE_SCALE - 1f) * emphasis
+                scaleX = scale
+                scaleY = scale
+                alpha = brightness
+                transformOrigin = TransformOrigin(0f, 0.5f)
+            }
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp)
+    )
+}
+
+private const val TRANSITION_MS = 420
+private const val ACTIVE_SCALE = 1.1f
