@@ -49,7 +49,7 @@ Butuh JDK 17 dan Android SDK (compileSdk 35).
 git clone https://github.com/samaacamm-lgtm/PlanarM.git
 cd PlanarM
 ./gradlew assembleDebug          # APK ada di app/build/outputs/apk/debug/
-./gradlew testDebugUnitTest      # tes unit
+./gradlew testDebugUnitTest      # tes unit (satu tes menghubungi YouTube sungguhan)
 ```
 
 **Login Google dan sinkron (opsional).** Berkas `app/google-services.json` di repo ini milik proyek Firebase PlanarM. Untuk fork, ganti dengan proyek Firebase-mu sendiri, aktifkan Google Sign-In dan Firestore, lalu pasang aturan di [`firestore.rules`](firestore.rules).

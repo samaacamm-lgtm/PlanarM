@@ -26,8 +26,11 @@ object LyricsParser {
      * @return baris berurutan menurut waktu; kosong bila tidak ada teks yang layak ditampilkan.
      */
     fun parseJson3(body: String): List<LyricLine> {
-        val root = Json.parseToJsonElement(body)
-        val events = (root as? JsonObject)?.get("events") as? JsonArray ?: return emptyList()
+        // parseToJsonElement menerima teks tanpa tanda kutip (mis. halaman HTML) sebagai "literal",
+        // jadi pastikan akarnya benar-benar objek; kalau bukan, ini bukan data subtitle.
+        val root = Json.parseToJsonElement(body) as? JsonObject
+            ?: throw IllegalArgumentException("Format subtitle tidak dikenali")
+        val events = root["events"] as? JsonArray ?: return emptyList()
 
         class Cue(val startMs: Long, val durationMs: Long?, val text: String)
 
