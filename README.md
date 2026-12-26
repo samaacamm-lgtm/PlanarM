@@ -79,6 +79,10 @@ app/src/main/java/com/example/planarm/
 
 Dibuat dengan Jetpack Compose (Material 3), Media3, Room, Hilt, OkHttp, Coil, Haze, Firebase, dan [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor) (GPL-3.0).
 
+## Lisensi
+
+PlanarM dirilis di bawah [GNU General Public License v3.0](LICENSE).
+
 ## Penafian
 
 PlanarM tidak berafiliasi dengan YouTube, Google, atau Spotify. Gunakan untuk keperluan pribadi, dan patuhi ketentuan layanan serta hak cipta yang berlaku.
